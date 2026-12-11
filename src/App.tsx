@@ -8,6 +8,7 @@ import { daySummary, stageProgress, tickCard, type DaySummary } from './game/pro
 import { music } from './game/music'
 import { TUTORIAL, Tutorial } from './game/Tutorial'
 import { DAY_END, DAY_START, WALK_MS, World, type Leaving } from './game/World'
+import { useDialog } from './ui/useDialog'
 import { act, loadGame, newGame, takeOverTab, useGame } from './store'
 import { AdaptationTab } from './ui/AdaptationTab'
 import { AutomationTab } from './ui/AutomationTab'
@@ -113,14 +114,22 @@ export default function App() {
     loadGame()
   }, [])
 
-  // Новый день (после закрытия или перемотки) — часы снова на 8:00
+  // Новый день (после закрытия или перемотки) — часы снова на 8:00.
+  // Сразу после загрузки — время и скорость, на которых игрок остановился; игра при этом на паузе.
   if (loaded && clockDay.current !== game.day) {
+    const restored = clockDay.current === 0 ? readClock(game) : null
     clockDay.current = game.day
     startLens.current = {}
     acc.current = {}
     seen.current = {}
-    if (minute !== DAY_START) setMinute(DAY_START)
+    if (restored) {
+      if (minute !== restored.minute) setMinute(restored.minute)
+      if (speed !== restored.speed) setSpeed(restored.speed)
+    } else if (minute !== DAY_START) setMinute(DAY_START)
   }
+  useEffect(() => {
+    if (loaded && clockDay.current === game.day) writeClock(game, minute, speed)
+  }, [loaded, game, game.day, minute, speed])
 
   useEffect(() => {
     if (!loaded) return
@@ -200,7 +209,8 @@ export default function App() {
   // Игровой цикл: время, приход покупателей, работа продавца
   // в обучении первый покупатель замирает у прилавка, пока игрок на него не нажмёт
   const tutFreeze = !!tutStep?.freeze && loaded && waitingCount(game, store.id, minute) > 0
-  const paused = !running || win !== null || summary !== null || levelUp !== null || !!tutStep?.pause || tutFreeze
+  // любое окно, включая копилку, ставит день на паузу: деньги считают спокойно, касса не меняется под руками
+  const paused = !running || win !== null || wallet !== null || summary !== null || levelUp !== null || !!tutStep?.pause || tutFreeze
   useEffect(() => {
     if (paused || !loaded) return
     const id = setInterval(() => {
@@ -307,7 +317,7 @@ export default function App() {
               <UiIcon name={running ? 'pause' : 'play'} size={22} />
             </button>
             {[1, 2, 4].map((s) => (
-              <button key={s} className={`speed ${speed === s ? 'on' : ''}`} onClick={() => setSpeed(s)} aria-label={`Скорость ×${s}`}>
+              <button key={s} className={`speed ${speed === s ? 'on' : ''}`} onClick={() => setSpeed(s)} aria-label={`Скорость ×${s}`} aria-pressed={speed === s}>
                 ×{s}
               </button>
             ))}
@@ -482,26 +492,8 @@ export default function App() {
         </Modal>
       )}
 
-      {summary && <DaySummaryModal s={summary} onNext={() => { setSummary(null); setRunning(true) }} onReport={() => { setSummary(null); setWin('report') }} onMoney={(t) => { setSummary(null); setWallet(t) }} hasPocket={game.ownerWallet > 0} />}
-      {levelUp && (
-        <div className="overlay">
-          <div className="gwin levelup" role="dialog" aria-label="Новый уровень">
-            <div className="levelup-burst">
-              <UiIcon name="store" size={64} />
-            </div>
-            <h2>Новый уровень: {STAGE_INFO[levelUp].title}!</h2>
-            <ul>
-              {STAGE_INFO[levelUp].perks.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ul>
-            <p className="muted small">Склад новых товаров пуст — загляните на «Склад».</p>
-            <button className="gbtn green big" onClick={() => setLevelUp(null)}>
-              Отлично!
-            </button>
-          </div>
-        </div>
-      )}
+      {summary && <DaySummaryModal s={summary} onNext={() => { setSummary(null); setRunning(true) }} onClose={() => setSummary(null)} onReport={() => { setSummary(null); setWin('report') }} onMoney={(t) => { setSummary(null); setWallet(t) }} hasPocket={game.ownerWallet > 0} />}
+      {levelUp && <LevelUpModal stage={levelUp} onClose={() => setLevelUp(null)} />}
 
       {tutStep && !summary && !levelUp && (win === null || tutStep.inWin) && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} musicOn={musicOn} onMusic={() => setMusicOn(!musicOn)} stage={game.stage} />}
 
@@ -517,14 +509,10 @@ export default function App() {
 }
 
 function Modal({ title, icon, onClose, children }: { title: string; icon: UiIconName; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const ref = useDialog<HTMLElement>(onClose)
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <section className="gwin" role="dialog" aria-label={title}>
+      <section className="gwin" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
         <header className="gwin-head">
           <UiIcon name={icon} size={30} />
           <h2>{title}</h2>
@@ -539,7 +527,48 @@ function Modal({ title, icon, onClose, children }: { title: string; icon: UiIcon
   )
 }
 
+function LevelUpModal({ stage, onClose }: { stage: StageId; onClose: () => void }) {
+  const ref = useDialog<HTMLDivElement>(onClose)
+  return (
+        <div className="overlay">
+          <div className="gwin levelup" role="dialog" aria-modal="true" aria-label="Новый уровень" ref={ref}>
+            <div className="levelup-burst">
+              <UiIcon name="store" size={64} />
+            </div>
+            <h2>Новый уровень: {STAGE_INFO[stage].title}!</h2>
+            <ul>
+              {STAGE_INFO[stage].perks.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+            <p className="muted small">
+              {stage === 'chain' ? 'Новая точка открылась со стартовым завозом на 2 дня по прогнозу. Дальше пополняйте её склад сами или роботами.' : 'Новых товаров на складе пока нет — закажите их на «Складе».'}
+            </p>
+            <button className="gbtn green big" onClick={() => onClose()}>
+              Отлично!
+            </button>
+          </div>
+        </div>
+  )
+}
+
 type MoneyTab = 'out' | 'in' | 'loan'
+
+// Часы дня живут в интерфейсе; чтобы перезагрузка не возвращала 8:00, запоминаем их рядом с сохранением
+const CLOCK_KEY = 'stall-to-chain:clock'
+function readClock(game: GameState): { minute: number; speed: number } | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(CLOCK_KEY) ?? 'null') as { id: string; day: number; minute: number; speed: number } | null
+    if (!c || c.id !== game.archiveId || c.day !== game.day) return null
+    const minute = Math.min(DAY_END - 1, Math.max(DAY_START, Number(c.minute) || DAY_START))
+    return { minute, speed: [1, 2, 4].includes(c.speed) ? c.speed : 1 }
+  } catch {
+    return null
+  }
+}
+function writeClock(game: GameState, minute: number, speed: number) {
+  localStorage.setItem(CLOCK_KEY, JSON.stringify({ id: game.archiveId, day: game.day, minute: Math.floor(minute), speed }))
+}
 
 /** Деньги владельца и банка: забрать себе, вложить обратно, взять или погасить кредит. Всё пишется в журнал. */
 function MoneyPopover({ game, tab, onTab, onClose }: { game: GameState; tab: MoneyTab; onTab: (t: MoneyTab) => void; onClose: () => void }) {
@@ -551,12 +580,14 @@ function MoneyPopover({ game, tab, onTab, onClose }: { game: GameState; tab: Mon
   useEffect(() => setSum(String(Math.max(0, Math.round(suggest)) || 100)), [tab]) // eslint-disable-line react-hooks/exhaustive-deps
   const n = Number(sum) || 0
   const afterDays = (cash: number) => (fixed > 0 ? Math.floor(cash / fixed) : 99)
+  const ref = useDialog<HTMLDivElement>(onClose)
   const run = (fn: () => ReturnType<typeof withdraw> | void) => {
     const r = fn()
     if (r?.ok) onClose()
   }
   return (
-    <div className="popover money-pop" role="dialog" aria-label="Деньги владельца и кредит">
+    <div className="popover money-pop" role="dialog" aria-modal="true" aria-label="Деньги владельца и кредит" ref={ref}>
+      <div className="small muted money-pause">Игра на паузе, пока открыта копилка</div>
       <div className="money-tabs" role="tablist">
         {([['out', 'Забрать'], ['in', 'Вложить'], ['loan', 'Кредит']] as const).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => onTab(id)}>
@@ -619,10 +650,12 @@ function MoneyPopover({ game, tab, onTab, onClose }: { game: GameState; tab: Mon
   )
 }
 
-function DaySummaryModal({ s, onNext, onReport, onMoney, hasPocket }: { s: DaySummary; onNext: () => void; onReport: () => void; onMoney: (t: MoneyTab) => void; hasPocket: boolean }) {
+function DaySummaryModal({ s, onNext, onClose, onReport, onMoney, hasPocket }: { s: DaySummary; onNext: () => void; onClose: () => void; onReport: () => void; onMoney: (t: MoneyTab) => void; hasPocket: boolean }) {
+  // Escape закрывает итоги, но не запускает новый день: игра остаётся на паузе
+  const ref = useDialog<HTMLDivElement>(onClose)
   return (
     <div className="overlay">
-      <div className="gwin summary" role="dialog" aria-label={`Итоги дня ${s.day}`}>
+      <div className="gwin summary" role="dialog" aria-modal="true" aria-label={`Итоги дня ${s.day}`} ref={ref}>
         <header className="gwin-head">
           <UiIcon name="moon" size={30} />
           <h2>Итоги дня {s.day}</h2>

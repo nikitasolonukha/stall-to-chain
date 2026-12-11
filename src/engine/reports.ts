@@ -140,7 +140,7 @@ export function compactOps(state: GameState, cutoffDay: number): number {
   for (let i = 0; i < k; i++) {
     const op = state.ops[i]
     if (!cur || cur.day !== op.day) {
-      cur = { day: op.day, cashEnd: op.cashAfter, byStore: {} }
+      cur = { day: op.day, cashEnd: op.cashAfter, byStore: {}, detail: true }
       state.archive.push(cur)
     }
     cur.cashEnd = op.cashAfter
@@ -155,7 +155,8 @@ export function compactOps(state: GameState, cutoffDay: number): number {
   }
   cp.ops += k
   state.checkpoint = cp
-  state.ops.splice(0, k)
+  // подробные чеки не теряются: уходят в отдельный архив IndexedDB (его пишет store.ts), в активном состоянии — только итоги
+  for (const op of state.ops.splice(0, k)) state.pendingArchive.push(op)
   return k
 }
 

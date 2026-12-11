@@ -5,6 +5,7 @@ import { del, get, set } from 'idb-keyval'
 import { useSyncExternalStore } from 'react'
 import { createGame, JOURNAL_DAYS } from './engine/engine'
 import { compactOps } from './engine/reports'
+import { clearArchive, pruneArchive, writeArchive } from './archive'
 import type { ActionResult, GameState } from './engine/types'
 
 const KEY = 'stall-to-chain:v1'
@@ -105,15 +106,23 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
       saved.archive ??= []
       saved.checkpoint ??= null
       saved.opsMade ??= saved.ops.length
-      // огромный журнал старого сохранения сразу сворачиваем, иначе оно перестанет помещаться в IndexedDB
-      compactOps(saved, saved.day - 1 - JOURNAL_DAYS)
+      // архива чеков ещё не было: уже свёрнутые дни остаются только итогами (detail не стоит), их чеки не выдумываем
+      saved.archiveId ??= `g${saved.seed}-${Date.now().toString(36)}`
+      saved.pendingArchive ??= []
+      // огромный журнал старого сохранения сразу сворачиваем; его чеки уходят в архив, а не теряются
+      const moved = compactOps(saved, saved.day - 1 - JOURNAL_DAYS)
       emit({ game: saved, rev: snap.rev + 1, loaded: true, saveState: 'saved' })
+      if (moved || saved.pendingArchive.length) scheduleSave(true)
+      void pruneArchive(saved.archiveId).catch((e) => console.error('Архив чеков: не удалось убрать старые игры', e))
       return
     }
   } catch (e) {
     console.error('Не удалось прочитать сохранение', e)
     toast('bad', 'Сохранение не прочиталось, начата новая игра')
   }
+  // сохранения нет — архив чеков от прошлых игр больше не нужен
+  void clearArchive().catch(() => undefined)
+  snap.game.archiveId = `g${snap.game.seed}-${Date.now().toString(36)}`
   emit({ loaded: true })
   scheduleSave()
 }
@@ -138,12 +147,27 @@ function scheduleSave(immediate = false) {
   saveTimer = setTimeout(saveNow, wait)
 }
 
-async function saveNow() {
+// записи идут строго по очереди: сначала чеки свёрнутых дней в архив, потом само сохранение
+let saving: Promise<void> = Promise.resolve()
+function saveNow(): Promise<void> {
   clearTimeout(saveTimer)
+  saving = saving.then(doSave, doSave)
+  return saving
+}
+
+async function doSave() {
   if (snap.stale || !snap.loaded) return
   dirtySince = 0
+  const game = snap.game
   try {
-    await set(KEY, snap.game)
+    const n = game.pendingArchive.length
+    if (n) {
+      await writeArchive(game.archiveId, game.pendingArchive.slice(0, n))
+      // убираем из состояния только то, что точно записано; новые свёрнутые дни могли добавиться за время записи
+      game.pendingArchive.splice(0, n)
+    }
+    if (game !== snap.game) return
+    await set(KEY, game)
     localStorage.setItem(SAVED_AT_KEY, String(Date.now()))
     localStorage.removeItem(PENDING_KEY)
     emit({ saveState: 'saved' })
@@ -193,8 +217,11 @@ export function act(fn: (g: GameState) => ActionResult | void, opts: { quiet?: b
 
 export async function newGame(seed?: number) {
   await del(KEY).catch(() => undefined)
+  await clearArchive().catch(() => undefined)
   localStorage.removeItem(PENDING_KEY)
-  emit({ game: createGame(seed ?? (Date.now() % 1_000_000_000)), rev: snap.rev + 1 })
+  const game = createGame(seed ?? (Date.now() % 1_000_000_000))
+  game.archiveId = `g${game.seed}-${Date.now().toString(36)}`
+  emit({ game, rev: snap.rev + 1 })
   scheduleSave()
   toast('info', 'Новая игра: ларёк, 5 000 ₽ и пустой склад')
 }

@@ -49,10 +49,37 @@ test('основной сценарий: поставка, продажа, пр�
   // 2. Продажа: запускаем время, ждём покупателя и обслуживаем его сами
   await page.getByRole('button', { name: 'Играть' }).click()
   await page.getByRole('button', { name: 'Скорость ×2' }).click()
-  const customer = page.locator('.customer').first()
-  await customer.waitFor({ timeout: 30_000 })
-  await customer.click({ force: true })
-  await expect.poll(async () => (await game(page)).ops.some((o) => o.source === 'player' && (o.type === 'sale' || o.type === 'missed'))).toBe(true)
+  // Нужна настоящая оплаченная продажа: «ушёл без покупки» не считается. Ставим паузу и проверяем точную дельту.
+  let paid = false
+  for (let tries = 0; tries < 12 && !paid; tries++) {
+    const customer = page.locator('.customer').first()
+    await customer.waitFor({ timeout: 30_000 })
+    if (await page.getByRole('button', { name: 'Пауза' }).isVisible()) await page.getByRole('button', { name: 'Пауза' }).click()
+    const before = await game(page)
+    // покупатель может ещё идти (анимация): нажимаем на сам элемент, а не на точку экрана
+    await customer.dispatchEvent('click')
+    await expect.poll(async () => (await game(page)).opsMade).toBe(before.opsMade + 1)
+    const after = await game(page)
+    const op = after.ops[after.ops.length - 1]
+    expect(op.source).toBe('player')
+    if (op.type === 'sale') {
+      paid = true
+      expect(op.amount).toBeGreaterThan(0)
+      expect(after.cash - before.cash).toBe(op.amount)
+      expect(op.cashAfter).toBe(after.cash)
+      expect(op.amount).toBe(op.lines.reduce((t, l) => t - l.qty * l.unitPrice, 0))
+      for (const l of op.lines) {
+        expect(after.stores[0].stock[l.productId] - before.stores[0].stock[l.productId]).toBe(l.qty)
+        expect(l.stockAfter).toBe(after.stores[0].stock[l.productId])
+      }
+    } else {
+      // ушёл без покупки: ни денег, ни товара
+      expect(after.cash).toBe(before.cash)
+      await page.getByRole('button', { name: 'Играть' }).click()
+    }
+  }
+  expect(paid).toBe(true)
+  await page.getByRole('button', { name: 'Играть' }).click()
   await page.waitForTimeout(2500)
   await shot(page, '04-day-running')
   await page.getByRole('button', { name: 'Пауза' }).click()
@@ -115,6 +142,8 @@ test('основной сценарий: поставка, продажа, пр�
   await openWin(page, 'Развитие')
   await page.getByRole('button', { name: /Перестроить/ }).click()
   await expect(page.getByRole('dialog', { name: 'Новый уровень' })).toBeVisible()
+  // окно появляется с анимацией: снимаем, когда она закончилась
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || (a.effect?.getTiming().iterations ?? 1) === Infinity))
   await shot(page, '10-level-up')
   await okLevelUp(page)
   await rewind(page, 7)
@@ -258,4 +287,126 @@ test('деньги: касса ушла в минус, перемотка ост
   await expect(page.getByText('сходится', { exact: true })).toHaveCount(8)
   await expect(page.locator('.tile', { hasText: 'Вложил из кармана' })).toBeVisible()
   await closeWin(page)
+})
+
+test('архив чеков: после 35+ дней и перезагрузки чек первого дня находится, касса и остатки сходятся', async ({ page }) => {
+  await skipTutorial(page)
+  await page.goto('./')
+  // день 1: поставка и оплаченная продажа игрока
+  await openWin(page, 'Склад')
+  await page.getByLabel('Заказать Вода 0,5 л', { exact: true }).fill('40')
+  await page.getByLabel('Заказать Батон', { exact: true }).fill('30')
+  await page.getByRole('button', { name: 'Заказать у поставщика' }).click()
+  await closeWin(page)
+  await page.locator('.truck').click({ force: true })
+  const firstDay = (await game(page)).ops.filter((o) => o.day === 1)
+  const receipt = firstDay.find((o) => o.type === 'purchase')!
+  expect(receipt).toBeDefined()
+  // робот, чтобы точка жила до 40-го дня
+  await openWin(page, 'Роботы')
+  await page.locator('[data-tut="add-rule"]').click()
+  await closeWin(page)
+  await rewind(page, 30)
+  await rewind(page, 7)
+  let g = await game(page)
+  expect(g.day).toBeGreaterThanOrEqual(36)
+  expect(g.ops.some((o) => o.day === 1)).toBe(false)
+
+  await page.waitForTimeout(500)
+  await page.reload()
+  await expect(page.locator('.world')).toBeVisible()
+  g = await game(page)
+  expect(g.day).toBeGreaterThanOrEqual(36)
+
+  // журнал: период «день 1» подгружает чеки из архива
+  await openWin(page, 'Журнал')
+  await page.getByRole('button', { name: 'Ещё фильтры' }).click()
+  await page.getByLabel('С дня').fill('1')
+  await page.getByLabel('По день').fill('1')
+  await expect(page.locator('.arch-note')).toContainText('Из архива загружены дни 1–1')
+  await page.getByLabel('Поиск по операциям').fill(`#${receipt.id}`)
+  const row = page.locator('.receipts article').first()
+  await expect(row).toBeVisible()
+  await row.click()
+  await expect(row).toContainText('Касса до')
+  const digits = (await row.innerText()).replace(/\s/g, '')
+  expect(digits).toContain(`${receipt.cashAfter - receipt.amount}₽→после:${receipt.cashAfter}₽`)
+  await shot(page, '16-archive')
+
+  // касса и остатки: архив + журнал = состояние игры, сверка без расхождений
+  const check = await page.evaluate(async () => {
+    const st = window.__game!()
+    const req = indexedDB.open('stall-to-chain-archive')
+    const db: IDBDatabase = await new Promise((res, rej) => {
+      req.onsuccess = () => res(req.result)
+      req.onerror = () => rej(req.error)
+    })
+    const all: { day: number; amount: number; cashAfter: number; storeId: string | null; lines: { productId: string; qty: number }[] }[][] = await new Promise((res) => {
+      const r = db.transaction('days').objectStore('days').getAll()
+      r.onsuccess = () => res(r.result)
+    })
+    db.close()
+    const ops = [...all.flat().filter((o) => !st.ops.some((x) => x.id === (o as { id?: number }).id)).sort((a, b) => (a as { id: number }).id - (b as { id: number }).id), ...st.ops]
+    let cash = st.initialCash
+    let gaps = 0
+    const stock: Record<string, number> = {}
+    for (const o of ops) {
+      if (o.cashAfter !== cash + o.amount) gaps++
+      cash = o.cashAfter
+      for (const l of o.lines) stock[`${o.storeId}|${l.productId}`] = (stock[`${o.storeId}|${l.productId}`] ?? 0) + l.qty
+    }
+    const stockOk = st.stores.every((s) => Object.entries(s.stock).every(([p, q]) => (stock[`${s.id}|${p}`] ?? 0) === q))
+    return { count: ops.length, made: st.opsMade, gaps, cashOk: cash === st.cash, stockOk }
+  })
+  expect(check).toEqual({ count: check.made, made: check.made, gaps: 0, cashOk: true, stockOk: true })
+  await closeWin(page)
+  await openWin(page, 'Отчёт')
+  await expect(page.getByText('расхождение')).toHaveCount(0)
+})
+
+test('клавиатура в окнах: фокус внутри, Tab по кругу, Escape и возврат на кнопку', async ({ page }) => {
+  await skipTutorial(page)
+  await page.goto('./')
+  const dockBtn = page.locator('.dock-btn', { hasText: 'Журнал' })
+  await dockBtn.focus()
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Журнал операций' })
+  await expect(dialog).toBeVisible()
+  const inside = () => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))
+  expect(await inside()).toBe(true)
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press(i % 3 ? 'Tab' : 'Shift+Tab')
+    expect(await inside()).toBe(true)
+  }
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(dockBtn).toBeFocused()
+  // копилка: тоже диалог, ставит игру на паузу
+  const owner = page.locator('[data-tut="owner"]')
+  await page.getByRole('button', { name: 'Играть' }).click()
+  await owner.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Деньги владельца и кредит' })).toBeVisible()
+  await expect(page.locator('.game')).toHaveClass(/is-paused/)
+  expect(await inside()).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(owner).toBeFocused()
+})
+
+test('после перезагрузки время и скорость восстанавливаются, игра на паузе', async ({ page }) => {
+  await skipTutorial(page)
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Скорость ×4' }).click()
+  await page.getByRole('button', { name: 'Играть' }).click()
+  await page.waitForTimeout(3000)
+  await page.getByRole('button', { name: 'Пауза' }).click()
+  const time = await page.locator('.clock-time').innerText()
+  expect(time).not.toBe('8:00')
+  await page.reload()
+  await expect(page.locator('.world')).toBeVisible()
+  await expect(page.locator('.clock-time')).toHaveText(time)
+  await expect(page.getByRole('button', { name: 'Скорость ×4' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Играть' })).toBeVisible()
+  await page.waitForTimeout(1500)
+  await expect(page.locator('.clock-time')).toHaveText(time)
 })

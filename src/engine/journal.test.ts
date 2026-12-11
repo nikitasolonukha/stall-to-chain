@@ -42,6 +42,10 @@ describe('журнал сворачивается и сверка продолж
       else openStore(g)
     }
     expect(g.stores.length).toBe(4)
+    // чеки свёрнутых дней store.ts выгружает в отдельный архив IndexedDB до записи состояния
+    const archived = g.pendingArchive.length
+    expect(archived).toBeGreaterThan(0)
+    g.pendingArchive = []
     const size = JSON.stringify(g).length
     expect(size).toBeLessThan(15_000_000)
   })

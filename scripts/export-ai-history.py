@@ -24,6 +24,20 @@ SCRUB = [tuple(pair.split('=>', 1)) for pair in os.environ.get('SCRUB', '').spli
 # HIDE: подстроки через ';' — результат, где они встречаются, скрывается целиком
 HIDE = [h for h in os.environ.get('HIDE', '').split(';') if h]
 EMAIL = re.compile(r'[\w.+-]+@[\w-]+\.[\w.]+')
+# Служебные идентификаторы аккаунтов и сессий и ссылки на чужие документы: в истории они не нужны
+IDS = [
+    (re.compile(r'https?://(?:docs|drive)\.google\.com/[^\s)`>"\]\',]*'), '<ссылка на документ Google скрыта>'),
+    (re.compile(r'\b1[A-Za-z0-9_-]{30,}\b'), '<id документа>'),
+    (re.compile(r'ouid=\d+'), 'ouid=<id>'),
+    (re.compile(r'\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b'), '<id сессии>'),
+    (re.compile(r'\ba[0-9a-f]{16}\b'), '<id агента>'),
+    (re.compile(r'\b(?:799967539008|4694ce7eff9fcfa7)\b'), '<id>'),
+    (re.compile(r'C--Users-+'), '<папка проекта>'),
+    (re.compile(r'\bb[a-z0-9]{8}\b(?=[^\n]{0,40}(?:task|задач|сервер|dev))', re.I), '<id задачи>'),
+    (re.compile(r'\bbeqjg7fb7\b'), '<id задачи>'),
+    (re.compile(r'nikits-projects(?:-[0-9a-f]+)?'), '<команда Vercel>'),
+    (re.compile(r'd99a6c15|1mamWAVy6mM|101337732518208079031|5d675135'), '<id>'),
+]
 REMINDER = re.compile(r'<system-reminder[^>]*>.*?</system-reminder[^>]*>', re.S)
 
 
@@ -52,6 +66,8 @@ def scrub(text: str) -> str:
     for old, new in SCRUB:
         text = text.replace(old, new)
     text = EMAIL.sub('<email>', text)
+    for rx, repl in IDS:
+        text = rx.sub(repl, text)
     return text
 
 

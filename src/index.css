@@ -3322,3 +3322,12 @@ button.hud-card:active {
     z-index: 5;
   }
 }
+
+/* журнал: подсказка об архиве чеков */
+.arch-note {
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--paper-2);
+  border: 2px dashed rgba(43, 36, 32, 0.35);
+}

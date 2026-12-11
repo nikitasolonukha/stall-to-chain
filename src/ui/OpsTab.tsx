@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { ARCHIVE_MAX_DAYS, loadArchive, type ArchiveLoad } from '../archive'
 import { PRODUCTS } from '../engine/catalog'
 import { availableProducts, JOURNAL_DAYS } from '../engine/engine'
 import { filterOps, type OpFilter } from '../engine/reports'
@@ -29,21 +30,55 @@ export function opIcon(op: Operation): UiIconName {
   }
 }
 
+/** «3–40, 45» — короткая запись списка дней */
+function daysText(days: number[]): string {
+  const parts: string[] = []
+  for (let i = 0; i < days.length; ) {
+    let j = i
+    while (j + 1 < days.length && days[j + 1] === days[j] + 1) j++
+    parts.push(i === j ? `${days[i]}` : `${days[i]}–${days[j]}`)
+    i = j + 1
+  }
+  return parts.join(', ')
+}
+
 const TYPE_ICON: Record<OpType, UiIconName> = { sale: 'bag', missed: 'sad', purchase: 'truck', expense: 'store', investment: 'flag', withdrawal: 'piggy', deposit: 'piggy', loan: 'coin' }
 
 export function OpsTab({ game, rev }: { game: GameState; rev: number }) {
-  const [f, setF] = useState<OpFilter>({ type: 'all', storeId: 'all', source: 'all', productId: 'all', fromDay: 1, toDay: 9999, search: '' })
+  // первый день, который журнал хранит подробно в памяти; всё раньше — в архиве IndexedDB
+  const liveFirst = game.ops[0]?.day ?? game.day
+  const [f, setF] = useState<OpFilter>({ type: 'all', storeId: 'all', source: 'all', productId: 'all', fromDay: game.archive.length ? liveFirst : 1, toDay: 9999, search: '' })
   const [page, setPage] = useState(0)
   const [open, setOpen] = useState<number | null>(null)
   const [more, setMore] = useState(false)
   const [view, setView] = useState<'feed' | 'table'>('feed')
 
+  // Архив подгружается только для дней выбранного периода, которых уже нет в памяти
+  const archFrom = Math.min(f.fromDay, f.toDay)
+  const archTo = Math.min(Math.max(f.fromDay, f.toDay), liveFirst - 1)
+  const needArch = game.archive.length > 0 && archFrom <= archTo
+  const archKey = needArch ? `${archFrom}-${archTo}-${game.archive.length}` : ''
+  const [arch, setArch] = useState<{ key: string; res: ArchiveLoad } | { key: string; error: string } | null>(null)
+  useEffect(() => {
+    if (!needArch) return
+    let alive = true
+    loadArchive(game, archFrom, archTo)
+      .then((res) => alive && setArch({ key: archKey, res }))
+      .catch((e) => alive && setArch({ key: archKey, error: String(e) }))
+    return () => {
+      alive = false
+    }
+  }, [archKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const archState = needArch ? (arch?.key === archKey ? arch : 'loading') : null
+  const archOps = archState && archState !== 'loading' && 'res' in archState ? archState.res.ops : null
+
   // Состояние меняется на месте, поэтому пересчёт привязан к номеру ревизии
-  const found = useMemo(() => filterOps(game.ops, f), [rev, f]) // eslint-disable-line react-hooks/exhaustive-deps
+  const found = useMemo(() => filterOps(archOps ? [...archOps, ...game.ops] : game.ops, { ...f, fromDay: Math.min(f.fromDay, f.toDay), toDay: Math.max(f.fromDay, f.toDay) }), [rev, f, archOps]) // eslint-disable-line react-hooks/exhaustive-deps
   const totals = useMemo(() => {
     const q = f.search.trim().toLowerCase()
     const productHit = !!q && PRODUCTS.some((p) => p.name.toLowerCase().includes(q))
     let money = 0
+    let lineMoney = 0
     let unitsIn = 0
     let unitsOut = 0
     for (const op of found) {
@@ -52,11 +87,15 @@ export function OpsTab({ game, rev }: { game: GameState; rev: number }) {
         if (f.productId !== 'all' && l.productId !== f.productId) continue
         // при поиске по названию товара считаем только его строки, а не весь чек
         if (q && productHit && !pname(l.productId).toLowerCase().includes(q)) continue
+        // деньги строки: продажа (−шт.) приносит, поставка (+шт.) стоит
+        lineMoney += -l.qty * l.unitPrice
         if (l.qty > 0) unitsIn += l.qty
         else unitsOut += -l.qty
       }
     }
-    return { money, unitsIn, unitsOut }
+    const byProduct = f.productId !== 'all' || productHit
+    const productLabel = f.productId !== 'all' ? pname(f.productId) : q
+    return { money, lineMoney, unitsIn, unitsOut, byProduct, productLabel }
   }, [found, f.productId, f.search])
 
   const pages = Math.max(1, Math.ceil(found.length / PAGE))
@@ -75,10 +114,25 @@ export function OpsTab({ game, rev }: { game: GameState; rev: number }) {
         Нажмите на запись, чтобы раскрыть подробности. Ищите по товару или номеру, отбирайте кнопками ниже.
       </Advisor>
 
-      <div className="tiles three">
-        <Tile icon={<UiIcon name="book" size={32} />} label="Найдено записей" value={found.length.toLocaleString('ru-RU')} hint={`из ${game.ops.length.toLocaleString("ru-RU")} за последние ${JOURNAL_DAYS} дн.${game.opsMade > game.ops.length ? ` (всего за игру ${game.opsMade.toLocaleString("ru-RU")}, старые дни свёрнуты в итоги отчёта)` : ""}`} />
-        <Tile icon={<UiIcon name="coin" size={32} />} label="Движение денег" value={signed(totals.money)} tone={totals.money >= 0 ? 'pos' : 'neg'} />
-        <Tile icon={<UiIcon name="box" size={32} />} label="Товар" value={`+${totals.unitsIn} / −${totals.unitsOut} шт.`} hint="пришло / ушло" />
+      <div className={`tiles ${totals.byProduct ? 'four' : 'three'}`}>
+        <Tile icon={<UiIcon name="book" size={32} />} label="Найдено записей" value={found.length.toLocaleString('ru-RU')} hint={`за всю игру ${game.opsMade.toLocaleString('ru-RU')}; в памяти последние ${JOURNAL_DAYS} дн., раньше — в архиве`} />
+        <Tile
+          icon={<UiIcon name="coin" size={32} />}
+          label={totals.byProduct ? 'Сумма целых чеков' : 'Движение денег'}
+          value={signed(totals.money)}
+          tone={totals.money >= 0 ? 'pos' : 'neg'}
+          hint={totals.byProduct ? 'все товары в найденных чеках' : undefined}
+        />
+        {totals.byProduct && (
+          <Tile
+            icon={<UiIcon name="bag" size={32} />}
+            label={`Строки: ${totals.productLabel}`}
+            value={signed(totals.lineMoney)}
+            tone={totals.lineMoney >= 0 ? 'pos' : 'neg'}
+            hint="только этот товар: продажи − закупки"
+          />
+        )}
+        <Tile icon={<UiIcon name="box" size={32} />} label={totals.byProduct ? `Штук: ${totals.productLabel}` : 'Товар'} value={`+${totals.unitsIn} / −${totals.unitsOut} шт.`} hint="пришло / ушло" />
       </div>
 
       <div className="search-row">
@@ -122,6 +176,22 @@ export function OpsTab({ game, rev }: { game: GameState; rev: number }) {
             <input type="number" min={1} value={f.toDay === 9999 ? game.day : f.toDay} onChange={(e) => set({ toDay: Number(e.target.value) || 9999 })} aria-label="По день" />
           </label>
         </div>
+      )}
+
+      {game.archive.length > 0 && (
+        <p className="arch-note small" role="status">
+          {archState === null && `Показаны дни с ${liveFirst}-го. Чеки дней ${game.archive[0].day}–${liveFirst - 1} лежат в архиве: укажите период в «Ещё фильтры», и они подгрузятся (до ${ARCHIVE_MAX_DAYS} дней за раз).`}
+          {archState === 'loading' && 'Загружаем чеки из архива…'}
+          {archState && archState !== 'loading' && 'error' in archState && `Архив не прочитался: ${archState.error}`}
+          {archState && archState !== 'loading' && 'res' in archState && (
+            <>
+              {archState.res.loaded.length > 0 && `Из архива загружены дни ${archState.res.loaded[0]}–${archState.res.loaded[archState.res.loaded.length - 1]}. `}
+              {archState.res.cut && `Дни ${archState.res.cut[0]}–${archState.res.cut[1]} не загружены: сузьте период. `}
+              {archState.res.summaryOnly.length > 0 &&
+                `Дни ${daysText(archState.res.summaryOnly)}: доступны только итоги — их свернула прошлая версия игры, подробных чеков нет (итоги есть в «Отчёте»).`}
+            </>
+          )}
+        </p>
       )}
 
       {shown.length === 0 && <p className="empty">{game.ops.length ? 'Под фильтры не попала ни одна запись' : 'Записей пока нет. Закажите товар и обслужите покупателя.'}</p>}

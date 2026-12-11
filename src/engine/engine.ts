@@ -69,6 +69,8 @@ export function createGame(seed = 20261211): GameState {
     loan: 0,
     archive: [],
     checkpoint: null,
+    archiveId: `g${seed}`,
+    pendingArchive: [],
     opsMade: 0,
     stores: [],
     deliveries: [],
@@ -741,7 +743,9 @@ interface PlannedLine {
 /** Вызывается в конце дня после обновления прогноза. Создаёт заказы с доставкой на следующее утро. */
 export function runAutomation(state: GameState): void {
   if (!state.rules.some((r) => r.enabled)) return
-  const handled = new Set<string>()
+  // товар, который уже заказало правило выше: ключ «точка|товар» → имя правила.
+  // Отмечаем только реальный заказ: если верхнее правило ничего не заказало, нижнее может сработать.
+  const ordered = new Map<string, string>()
   const plan = new Map<string, PlannedLine[]>()
   // роботы не трогают резерв на аренду и зарплату: иначе любой слабый день уводит кассу в минус
   const reserve = RESERVE_DAYS * fixedCosts(state)
@@ -763,22 +767,27 @@ export function runAutomation(state: GameState): void {
         const fSafe = Math.max(f, 0.1)
         const triggered = rule.trigger.kind === 'stock_below' ? have < rule.trigger.units : have / fSafe < rule.trigger.days
         if (!triggered) continue
-        if (handled.has(key)) {
-          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, 'Этот товар сегодня уже заказало правило выше в списке')
+        const by = ordered.get(key)
+        if (by !== undefined) {
+          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `Заказ уже создан другим правилом: «${by}» — второй заказ того же товара не делаю`)
           continue
         }
-        handled.add(key)
         const a = rule.action
-        let qty = a.kind === 'fixed' ? a.qty : a.kind === 'up_to' ? a.level - have : Math.ceil(f * a.days) - have
-        const room = capacity(store) - have
         let reason = describeTrigger(rule, have, f)
+        let qty = a.kind === 'fixed' ? a.qty : a.kind === 'up_to' ? a.level - have : Math.ceil(f * a.days) - have
+        if (qty <= 0) {
+          const target = a.kind === 'up_to' ? `${a.level} шт.` : `${Math.ceil(f * (a.kind === 'cover' ? a.days : 0))} шт. (${a.kind === 'cover' ? a.days : 0} дн. по прогнозу)`
+          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; целевой запас уже набран: на складе и в пути ${have} шт., цель ${target}`)
+          continue
+        }
+        const room = capacity(store) - have
+        if (room <= 0) {
+          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; нет места на складе: занято ${have} из ${capacity(store)} шт. с учётом пути`)
+          continue
+        }
         if (qty > room) {
           qty = room
           reason += `; урезано до места на складе (${room} шт.)`
-        }
-        if (qty <= 0) {
-          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; заказывать нечего: склад полон или товар уже в пути`)
-          continue
         }
         const uc = unitCost(state, p.id)
         const isFirst = !plan.has(store.id)
@@ -795,9 +804,9 @@ export function runAutomation(state: GameState): void {
         // отдельная доставка ради пары штук дороже, чем они принесут
         if (isFirst && qty * Math.max(0, store.prices[p.id] - uc) < fee) {
           log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; партия ${qty} шт. принесёт меньше, чем стоит доставка ${fmt(fee)} ₽ — жду, пока наберётся больше`)
-          handled.delete(key)
           continue
         }
+        ordered.set(key, rule.name)
         budget -= qty * uc + fee
         if (isFirst) plan.set(store.id, [])
         plan.get(store.id)!.push({ rule, productId: p.id, qty, forecast: f, stockBefore: stock })
