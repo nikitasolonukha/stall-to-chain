@@ -10,10 +10,10 @@
 
 ## Запуск
 
-Нужен **Node.js 22.12 или новее**: так требует Vitest 4 (Vite 8 работает и на 20.19+, но проверка целиком — нет); то же записано в `engines` в `package.json`. Проверялось на Node 22.19. Ключи, аккаунты и внешние сервисы не нужны.
+Нужен **Node.js `^22.12.0 || ^24.0.0 || >=26.0.0`** (npm идёт вместе с ним). Это пересечение требований всего стека из `package-lock.json`: Vitest 5.1.2 — `^22.12.0 || ^24.0.0 || >=26.0.0` (Node 23 и 25 он не поддерживает), Vite 8.4.2, Rolldown 1.4.0 и @vitejs/plugin-react 6.3.1 — `^20.19.0 || >=22.12.0`, Playwright 1.66.0 — `>=20`. Тот же диапазон записан в `engines` в `package.json` и в lockfile. Проверялось на Node 22.19 и npm 11.9; на Node 24 и 26 не запускалось. Ключи, аккаунты и внешние сервисы не нужны.
 
 ```bash
-npm install
+npm ci
 npm run dev          # http://localhost:5173
 ```
 
@@ -21,19 +21,25 @@ npm run dev          # http://localhost:5173
 
 ## Проверка
 
-Порядок на чистом клоне:
+Одна последовательность для проверяющего (порт 4179 должен быть свободен):
 
 ```bash
-npm install
+git clone https://github.com/nikitasolonukha/stall-to-chain.git
+cd stall-to-chain
+node -v                           # v22.12+ , v24.x или v26+
+npm ci                            # ставит ровно то, что в package-lock.json, и не меняет его
 npx playwright install chromium   # один раз: браузер для e2e (~150 МБ)
-npm run check                     # всё сразу: юнит-тесты → сборка → e2e
+npm run check                     # юнит-тесты → сборка → e2e
+git status --short                # пусто, кроме перезаписанных e2e скриншотов в docs/screenshots
 ```
+
+`npm install` вместо `npm ci` тоже подходит: lockfile синхронизирован с `package.json` и после установки не меняется.
 
 По отдельности:
 
 ```bash
 npm run test         # 33 юнит-теста (Vitest), около 2 с: движок, автозаказ, архив чеков в IndexedDB (fake-indexeddb)
-npm run e2e          # 7 сценариев в настоящем Chromium (Playwright) на собранной версии; снимает скриншоты в docs/screenshots
+npm run e2e          # 8 сценариев в настоящем Chromium (Playwright) на собранной версии, один из них на телефоне 390×844 с тапом по грузовику; снимает скриншоты в docs/screenshots
 ```
 
 `npm run e2e` сам ничего не собирает: он поднимает `vite preview` на порту 4179 и берёт готовый `dist/`, поэтому перед ним нужен `npm run build` (в `npm run check` сборка уже есть).

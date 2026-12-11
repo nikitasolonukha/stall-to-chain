@@ -21,6 +21,15 @@ const rewind = async (page: Page, days: number) => {
   await page.locator('.sim-card', { has: page.locator(`b:text-is("${days}")`) }).click()
   await closeWin(page)
 }
+// Грузовик въезжает с анимацией (1 с). На телефоне окно закрывает сцену, и после его закрытия въезд
+// начинается заново: первые ~0,4 с грузовик целиком за левым краем. Ждём конкретного состояния — въезд закончен.
+const truckParked = async (page: Page) => {
+  await expect(page.locator('.truck')).toBeVisible()
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.truck')
+    return !!el && el.getAnimations().every((a) => a.playState !== 'running')
+  })
+}
 const okLevelUp = (page: Page) => page.getByRole('button', { name: 'Отлично!' }).click()
 
 test('основной сценарий: поставка, продажа, правило, поток операций, сверка, адаптация, развитие, сохранение', async ({ page }) => {
@@ -41,7 +50,8 @@ test('основной сценарий: поставка, продажа, пр�
   await expect(page.locator('.truck')).toBeVisible()
   await expect(page.locator('.coach')).toContainText('Приехал поставщик')
   await shot(page, '03-truck')
-  await page.locator('.truck').click({ force: true })
+  await truckParked(page)
+  await page.locator('.truck').click()
   let g = await game(page)
   expect(g.stores[0].stock.water).toBe(40)
   expect(g.cash).toBe(5000 - 40 * 22 - 30 * 24 - 150)
@@ -54,10 +64,19 @@ test('основной сценарий: поставка, продажа, пр�
   for (let tries = 0; tries < 12 && !paid; tries++) {
     const customer = page.locator('.customer').first()
     await customer.waitFor({ timeout: 30_000 })
+    // покупатель выходит из-за края улицы: ждём, пока он дойдёт (анимация подхода закончилась), и только потом ставим паузу
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.customer')
+      return !!el && el.getAnimations({ subtree: true }).every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity)
+    })
     if (await page.getByRole('button', { name: 'Пауза' }).isVisible()) await page.getByRole('button', { name: 'Пауза' }).click()
     const before = await game(page)
-    // покупатель может ещё идти (анимация): нажимаем на сам элемент, а не на точку экрана
-    await customer.dispatchEvent('click')
+    // если продавец успел обслужить его раньше, берём следующего круга
+    if (!(await customer.count())) {
+      await page.getByRole('button', { name: 'Играть' }).click()
+      continue
+    }
+    await customer.click()
     await expect.poll(async () => (await game(page)).opsMade).toBe(before.opsMade + 1)
     const after = await game(page)
     const op = after.ops[after.ops.length - 1]
@@ -200,7 +219,7 @@ test('обучение для новичка', async ({ page }) => {
   await expect(bubble).toContainText('Закройте окно')
   await closeWin(page)
   await expect(bubble).toContainText('Приехал поставщик')
-  await page.waitForTimeout(1200) // грузовик въезжает на экран
+  await truckParked(page)
   const b = (await page.locator('.truck').boundingBox())!
   await page.mouse.click(b.x + b.width / 2, b.y + b.height * 0.7)
   await expect(bubble).toContainText('Открываемся')
@@ -298,7 +317,8 @@ test('архив чеков: после 35+ дней и перезагрузки
   await page.getByLabel('Заказать Батон', { exact: true }).fill('30')
   await page.getByRole('button', { name: 'Заказать у поставщика' }).click()
   await closeWin(page)
-  await page.locator('.truck').click({ force: true })
+  await truckParked(page)
+  await page.locator('.truck').click()
   const firstDay = (await game(page)).ops.filter((o) => o.day === 1)
   const receipt = firstDay.find((o) => o.type === 'purchase')!
   expect(receipt).toBeDefined()
@@ -409,4 +429,47 @@ test('после перезагрузки время и скорость вос�
   await expect(page.getByRole('button', { name: 'Играть' })).toBeVisible()
   await page.waitForTimeout(1500)
   await expect(page.locator('.clock-time')).toHaveText(time)
+})
+
+test.describe('телефон 390×844', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('приёмка поставки обычным тапом по грузовику: товар и деньги меняются ровно один раз', async ({ page }) => {
+    await skipTutorial(page)
+    await page.goto('./')
+    await openWin(page, 'Склад')
+    await page.getByLabel('Заказать Вода 0,5 л', { exact: true }).fill('40')
+    await page.getByLabel('Заказать Батон', { exact: true }).fill('30')
+    await page.getByRole('button', { name: 'Заказать у поставщика' }).click()
+    await closeWin(page)
+    // заказ сам по себе денег не списывает
+    let g = await game(page)
+    expect(g.cash).toBe(5000)
+    expect(g.stores[0].stock.water).toBe(0)
+    await truckParked(page)
+    const truck = page.locator('.truck')
+    const box = (await truck.boundingBox())!
+    // грузовик целиком на экране и достаточно крупный для пальца
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(390)
+    expect(box.y + box.height).toBeLessThanOrEqual(844)
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+    // обычный тап: без force, dispatchEvent и без «Склада»
+    await truck.tap()
+    await expect(truck).toHaveCount(0)
+    g = await game(page)
+    expect(g.cash).toBe(3250)
+    expect(g.stores[0].stock.water).toBe(40)
+    expect(g.stores[0].stock.bread).toBe(30)
+    expect(g.ops.map((o) => o.type)).toEqual(['purchase', 'expense'])
+    expect(g.deliveries).toHaveLength(0)
+    // второй тап в то же место ничего не принимает повторно
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await page.waitForTimeout(300)
+    const again = await game(page)
+    expect(again.cash).toBe(3250)
+    expect(again.opsMade).toBe(2)
+    expect(again.stores[0].stock.water).toBe(40)
+    expect(again.stores[0].stock.bread).toBe(30)
+  })
 })
