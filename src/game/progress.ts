@@ -1,0 +1,86 @@
+import { STAGE_INFO } from '../engine/catalog'
+import { openStoreChecks, upgradeChecks } from '../engine/engine'
+import { summarize } from '../engine/reports'
+import type { GameState, Operation } from '../engine/types'
+import { fmt } from '../engine/engine'
+import { pname } from '../ui/format'
+
+/** Прогресс до следующего этапа: среднее по условиям, каждое не больше 100% */
+export function stageProgress(g: GameState): { next: string | null; pct: number; ready: boolean } {
+  const checks = g.stage === 'stall' ? upgradeChecks(g) : openStoreChecks(g)
+  const next = g.stage === 'stall' ? STAGE_INFO.shop.title : g.stage === 'shop' ? STAGE_INFO.chain.title : 'новая точка'
+  const ratio = (c: { ok: boolean; current: string; target: string }) => {
+    if (c.ok) return 1
+    const cur = Number(c.current.replace(/[^\d-]/g, ''))
+    const tgt = Number(c.target.replace(/[^\d]/g, ''))
+    if (!Number.isFinite(cur) || !tgt) return 0
+    return Math.max(0, Math.min(1, cur / tgt))
+  }
+  const pct = Math.round((checks.reduce((s, c) => s + ratio(c), 0) / checks.length) * 100)
+  return { next, pct, ready: checks.every((c) => c.ok) }
+}
+
+export interface DaySummary {
+  day: number
+  revenue: number
+  purchases: number
+  opex: number
+  result: number
+  served: number
+  missedCustomers: number
+  missedUnits: { name: string; qty: number }[]
+  autoOrders: number
+  autoUnits: number
+  forecastMoves: { name: string; store: string; before: number; after: number }[]
+  cash: number
+}
+
+export function daySummary(g: GameState, day: number): DaySummary {
+  const s = summarize(g.ops, { fromDay: day, toDay: day, storeId: 'all' })
+  const missed: Record<string, number> = {}
+  for (const op of g.ops) {
+    if (op.day !== day || !op.missed) continue
+    for (const m of op.missed) missed[m.productId] = (missed[m.productId] ?? 0) + m.qty
+  }
+  const auto = g.autoLog.filter((e) => e.day === day && e.result === 'ordered')
+  const moves = g.adaptation.history
+    .filter((h) => h.day === day)
+    .sort((a, b) => Math.abs(b.after - b.before) - Math.abs(a.after - a.before))
+    .slice(0, 3)
+    .map((h) => ({ name: pname(h.productId), store: g.stores.find((x) => x.id === h.storeId)?.name ?? '', before: h.before, after: h.after }))
+  return {
+    day,
+    revenue: s.revenue,
+    purchases: s.purchases,
+    opex: s.opex + s.investments,
+    result: s.result,
+    served: s.salesCount,
+    missedCustomers: s.missedCount,
+    missedUnits: Object.entries(missed)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([id, qty]) => ({ name: pname(id), qty })),
+    autoOrders: new Set(auto.map((e) => e.storeId)).size,
+    autoUnits: auto.reduce((x, e) => x + e.qty, 0),
+    forecastMoves: moves,
+    cash: g.cash,
+  }
+}
+
+/** Короткая строка для ленты событий над сценой */
+export function shortOp(op: Operation): { text: string; tone: 'pos' | 'neg' | 'warn' | 'info' } {
+  switch (op.type) {
+    case 'sale':
+      return { text: `Продажа ${op.lines.map((l) => `${pname(l.productId)} ×${-l.qty}`).join(', ')} · +${fmt(op.amount)} ₽`, tone: 'pos' }
+    case 'missed':
+      return { text: `Ушёл без покупки: нет ${op.missed!.map((m) => pname(m.productId)).join(', ')}`, tone: 'warn' }
+    case 'purchase':
+      return { text: `Поставка +${op.lines.reduce((s, l) => s + l.qty, 0)} шт · −${fmt(-op.amount)} ₽`, tone: 'neg' }
+    case 'expense':
+      return { text: `${{ rent: 'Аренда', salary: 'Зарплата', delivery: 'Доставка', upgrade: 'Ремонт', open_store: 'Новая точка' }[op.category!]} · −${fmt(-op.amount)} ₽`, tone: 'neg' }
+    case 'investment':
+      return { text: `${op.note} · −${fmt(-op.amount)} ₽`, tone: 'neg' }
+    case 'withdrawal':
+      return { text: `Владелец забрал ${fmt(op.ownerDelta!)} ₽`, tone: 'info' }
+  }
+}

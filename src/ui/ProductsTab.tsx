@@ -15,7 +15,8 @@ import {
 } from '../engine/engine'
 import type { GameState, StoreState } from '../engine/types'
 import { act, toast } from '../store'
-import { num, pname, rub } from './format'
+import { ProductIcon, UiIcon } from '../game/icons'
+import { num, rub } from './format'
 
 type StockFilter = 'all' | 'low' | 'out' | 'transit'
 
@@ -24,6 +25,7 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
   const [category, setCategory] = useState('all')
   const [stockFilter, setStockFilter] = useState<StockFilter>('all')
   const [order, setOrder] = useState<Record<string, string>>({})
+  const [view, setView] = useState<'cards' | 'table'>('cards')
 
   const products = availableProducts(game)
   const categories = [...new Set(products.map((p) => p.category))]
@@ -60,7 +62,8 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
     }
     // Если денег не хватает на всё, уменьшаем каждую позицию пропорционально
     const total = want.reduce((s, w) => s + w.qty * w.cost, 0)
-    const budget = free - fee
+    // оставляем деньги на сегодняшнюю аренду и зарплату, иначе касса уйдёт в минус
+    const budget = free - fee - KIND_CONFIG[store.kind].rent - KIND_CONFIG[store.kind].salary
     const k = total > budget ? Math.max(0, budget) / total : 1
     const next: Record<string, string> = {}
     for (const w of want) {
@@ -68,7 +71,7 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
       if (q > 0) next[w.id] = String(q)
     }
     setOrder(next)
-    if (k < 1) toast('info', `Под прогноз нужно ${rub(total + fee)}, свободно ${rub(free)} — заказ уменьшен пропорционально`)
+    if (k < 1) toast('info', `Под прогноз нужно ${rub(total + fee)}, свободно ${rub(free)} (часть оставлена на аренду) — заказ уменьшен пропорционально`)
   }
 
   const submit = () => {
@@ -77,28 +80,41 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
   }
 
   const deliveries = game.deliveries.filter((d) => d.storeId === store.id)
+  const bump = (id: string, delta: number) => {
+    const cur = Math.floor(Number(order[id] ?? 0)) || 0
+    const next = Math.max(0, cur + delta)
+    setOrder({ ...order, [id]: next ? String(next) : '' })
+  }
+  const changePrice = (id: string, price: number, quiet = false) => act((g) => setPrice(g, store.id, id, price), { quiet })
 
   return (
     <div className="tab-body">
       {deliveries.length > 0 && (
         <section className="deliveries">
-          <h3>Поставки</h3>
           {deliveries.map((d) => (
             <div key={d.id} className={`delivery ${d.status}`}>
-              <div>
-                <strong>№{d.id}</strong> · {d.status === 'arrived' ? 'приехала, ждёт приёмки' : `в пути, прибудет в день ${d.arriveDay}`}
+              <UiIcon name="truck" size={36} />
+              <div className="delivery-text">
+                <strong>Поставка №{d.id}</strong> · {d.status === 'arrived' ? 'приехала, ждёт приёмки' : `в пути, прибудет в день ${d.arriveDay}`}
                 {d.source === 'auto' && <span className="tag">автозаказ</span>}
-                <div className="muted small">
-                  {d.lines.map((l) => `${pname(l.productId)} ×${l.qty}`).join(', ')} · товар {rub(d.cost)} + доставка {rub(d.fee)}
+                <div className="delivery-lines">
+                  {d.lines.map((l) => (
+                    <span key={l.productId} className="dl">
+                      <ProductIcon id={l.productId} size={20} />×{l.qty}
+                    </span>
+                  ))}
+                  <span className="muted small">
+                    товар {rub(d.cost)} + доставка {rub(d.fee)}
+                  </span>
                 </div>
               </div>
               <div className="row-actions">
                 {d.status === 'arrived' && (
-                  <button className="btn primary" onClick={() => act((g) => acceptDelivery(g, d.id, 'player'))}>
+                  <button className="gbtn green" onClick={() => act((g) => acceptDelivery(g, d.id, 'player'))}>
                     Принять и оплатить
                   </button>
                 )}
-                <button className="btn ghost" onClick={() => act((g) => cancelDelivery(g, d.id))}>
+                <button className="gbtn" onClick={() => act((g) => cancelDelivery(g, d.id))}>
                   Отменить
                 </button>
               </div>
@@ -121,94 +137,156 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
           <option value="out">Нет в наличии</option>
           <option value="transit">Есть в пути</option>
         </select>
-        <button className="btn" onClick={fillByForecast} title="Заполнить заказ так, чтобы хватило на 2 дня по прогнозу">
+        <button className="gbtn" onClick={fillByForecast} title="Заполнить заказ так, чтобы хватило на 2 дня по прогнозу">
           Заполнить под прогноз на 2 дня
         </button>
+        <span className="seg" role="group" aria-label="Вид">
+          <button className={view === 'cards' ? 'on' : ''} onClick={() => setView('cards')}>
+            Карточки
+          </button>
+          <button className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>
+            Таблица
+          </button>
+        </span>
       </div>
 
-      <div className="table-wrap">
-        <table className="table products">
-          <thead>
-            <tr>
-              <th>Товар</th>
-              <th className="r">Остаток</th>
-              <th className="r">В пути</th>
-              <th className="r">Закупка</th>
-              <th className="r">Цена</th>
-              <th className="r">Наценка</th>
-              <th className="r" title="Прогноз спроса, шт. в день (адаптируется по продажам)">Прогноз/день</th>
-              <th className="r">Хватит на</th>
-              <th className="r" title="Продано / спросили сегодня">Сегодня</th>
-              <th className="r">Заказать</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ p, stock, transit, f, cover, cost }) => {
-              const price = store.prices[p.id]
-              const [lo, hi] = priceBounds(p.id)
-              const requested = store.todayRequested[p.id] ?? 0
-              const sold = store.todaySold[p.id] ?? 0
-              return (
-                <tr key={p.id}>
-                  <td data-label="Товар">
-                    <span className="swatch" style={{ background: p.color }} />
-                    {p.name}
+      {view === 'cards' ? (
+        <div className="pcards">
+          {rows.map(({ p, stock, transit, f, cover, cost }) => {
+            const price = store.prices[p.id]
+            const [lo, hi] = priceBounds(p.id)
+            const q = order[p.id] ?? ''
+            return (
+              <article key={p.id} className={`pcard ${stock === 0 ? 'out' : cover < 1 ? 'low' : ''}`}>
+                <div className="pcard-top">
+                  <ProductIcon id={p.id} size={44} />
+                  <div>
+                    <div className="pcard-name">{p.name}</div>
                     <div className="muted small">{p.category}</div>
-                  </td>
-                  <td className="r" data-label="Остаток">
-                    <div className={`stock ${stock === 0 ? 'out' : cover < 1 ? 'low' : ''}`}>
-                      {stock}
-                      <span className="bar">
-                        <span style={{ width: `${(stock / cap) * 100}%` }} />
-                      </span>
-                    </div>
-                  </td>
-                  <td className="r" data-label="В пути">{transit || '—'}</td>
-                  <td className="r" data-label="Закупка">{rub(cost)}</td>
-                  <td className="r" data-label="Цена">
+                  </div>
+                  <div className="pcard-stock">
+                    <b>{stock}</b>
+                    <span className="small muted">из {cap}</span>
+                  </div>
+                </div>
+                <div className="pbar">
+                  <span style={{ width: `${(stock / cap) * 100}%` }} />
+                  {transit > 0 && <span className="transit" style={{ width: `${(transit / cap) * 100}%` }} />}
+                </div>
+                <div className="pcard-facts">
+                  <span title="Прогноз спроса, шт. в день">
+                    спрос ≈ <b>{num(f)}</b>/день
+                  </span>
+                  <span>{stock === 0 ? <b className="neg">пусто</b> : <>хватит на <b>{num(cover)}</b> дн.</>}</span>
+                  <span>
+                    сегодня {store.todaySold[p.id] ?? 0}/{store.todayRequested[p.id] ?? 0}
+                  </span>
+                  {transit > 0 && <span className="pos">в пути {transit}</span>}
+                </div>
+                <div className="pcard-row">
+                  <span className="lbl">Цена</span>
+                  <span className="stepper">
+                    <button onClick={() => changePrice(p.id, price - 1, true)} disabled={price <= lo} aria-label={`Дешевле ${p.name}`}>
+                      −
+                    </button>
                     <input
                       key={`${store.id}-${p.id}-${price}`}
-                      className="price-input"
                       type="number"
                       min={lo}
                       max={hi}
                       defaultValue={price}
                       aria-label={`Цена ${p.name}`}
-                      onBlur={(e) => Number(e.target.value) !== price && act((g) => setPrice(g, store.id, p.id, Number(e.target.value)))}
+                      onBlur={(e) => Number(e.target.value) !== price && changePrice(p.id, Number(e.target.value))}
                       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
                     />
-                  </td>
-                  <td className="r" data-label="Наценка">{Math.round(((price - cost) / cost) * 100)}%</td>
-                  <td className="r" data-label="Прогноз/день">{num(f)}</td>
-                  <td className="r" data-label="Хватит на">{stock === 0 ? <span className="neg">пусто</span> : `${num(cover)} дн.`}</td>
-                  <td className="r" data-label="Сегодня">
-                    {sold}/{requested}
-                  </td>
-                  <td className="r" data-label="Заказать">
-                    <input
-                      className="qty-input"
-                      type="number"
-                      min={0}
-                      max={cap}
-                      placeholder="0"
-                      value={order[p.id] ?? ''}
-                      aria-label={`Заказать ${p.name}`}
-                      onChange={(e) => setOrder({ ...order, [p.id]: e.target.value })}
-                    />
-                  </td>
-                </tr>
-              )
-            })}
-            {rows.length === 0 && (
+                    <button onClick={() => changePrice(p.id, price + 1, true)} disabled={price >= hi} aria-label={`Дороже ${p.name}`}>
+                      +
+                    </button>
+                  </span>
+                  <span className="small muted">
+                    закупка {rub(cost)} · наценка {Math.round(((price - cost) / cost) * 100)}%
+                  </span>
+                </div>
+                <div className="pcard-row">
+                  <span className="lbl">Заказ</span>
+                  <span className="stepper">
+                    <button onClick={() => bump(p.id, -10)} aria-label={`Меньше ${p.name}`}>
+                      −
+                    </button>
+                    <input type="number" min={0} max={cap} placeholder="0" value={q} aria-label={`Заказать ${p.name}`} onChange={(e) => setOrder({ ...order, [p.id]: e.target.value })} />
+                    <button onClick={() => bump(p.id, 10)} aria-label={`Больше ${p.name}`}>
+                      +
+                    </button>
+                  </span>
+                  {Number(q) > 0 && <span className="small">= {rub(Number(q) * cost)}</span>}
+                </div>
+              </article>
+            )
+          })}
+          {rows.length === 0 && <p className="empty">Под фильтр не попал ни один товар</p>}
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="table products">
+            <thead>
               <tr>
-                <td colSpan={10} className="empty">
-                  Под фильтр не попал ни один товар
-                </td>
+                <th>Товар</th>
+                <th className="r">Остаток</th>
+                <th className="r">В пути</th>
+                <th className="r">Закупка</th>
+                <th className="r">Цена</th>
+                <th className="r">Наценка</th>
+                <th className="r">Прогноз/день</th>
+                <th className="r">Хватит на</th>
+                <th className="r">Сегодня</th>
+                <th className="r">Заказать</th>
               </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {rows.map(({ p, stock, transit, f, cover, cost }) => {
+                const price = store.prices[p.id]
+                return (
+                  <tr key={p.id}>
+                    <td data-label="Товар">
+                      <span className="tcell-name">
+                        <ProductIcon id={p.id} size={22} />
+                        {p.name}
+                      </span>
+                    </td>
+                    <td className="r" data-label="Остаток">
+                      {stock}
+                    </td>
+                    <td className="r" data-label="В пути">
+                      {transit || '—'}
+                    </td>
+                    <td className="r" data-label="Закупка">
+                      {rub(cost)}
+                    </td>
+                    <td className="r" data-label="Цена">
+                      {rub(price)}
+                    </td>
+                    <td className="r" data-label="Наценка">
+                      {Math.round(((price - cost) / cost) * 100)}%
+                    </td>
+                    <td className="r" data-label="Прогноз/день">
+                      {num(f)}
+                    </td>
+                    <td className="r" data-label="Хватит на">
+                      {stock === 0 ? <span className="neg">пусто</span> : `${num(cover)} дн.`}
+                    </td>
+                    <td className="r" data-label="Сегодня">
+                      {store.todaySold[p.id] ?? 0}/{store.todayRequested[p.id] ?? 0}
+                    </td>
+                    <td className="r" data-label="Заказать">
+                      <input className="qty-input" type="number" min={0} max={cap} placeholder="0" value={order[p.id] ?? ''} aria-label={`Заказать ${p.name} (таблица)`} onChange={(e) => setOrder({ ...order, [p.id]: e.target.value })} />
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <div className="order-bar">
         <div>
@@ -218,16 +296,16 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
               <span className={goods + fee > free ? 'neg' : 'muted'}> · свободно {rub(free)}</span>
             </>
           ) : (
-            <span className="muted">Введите количество в колонке «Заказать». Поставщик приедет сразу, оплата при приёмке. Вместимость склада — {cap} шт. на товар.</span>
+            <span className="muted">Укажите, сколько заказать. Поставщик приедет сразу, оплата при приёмке. На полке помещается {cap} шт. каждого товара.</span>
           )}
         </div>
         <div className="row-actions">
           {lines.length > 0 && (
-            <button className="btn ghost" onClick={() => setOrder({})}>
+            <button className="gbtn" onClick={() => setOrder({})}>
               Очистить
             </button>
           )}
-          <button className="btn primary" disabled={!lines.length} onClick={submit}>
+          <button className="gbtn green big" disabled={!lines.length} onClick={submit}>
             Заказать у поставщика
           </button>
         </div>

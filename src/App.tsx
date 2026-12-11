@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
-import { PRODUCT_BY_ID, STAGE_INFO } from './engine/catalog'
-import { MAX_SIM_DAYS, WEEKDAYS, acceptDelivery, availableCash, endDay, reserved, serveCustomer, simulateDays, weekdayIndex, withdraw } from './engine/engine'
-import { summarize } from './engine/reports'
-import type { GameState } from './engine/types'
-import { act, loadGame, newGame, toast, useGame } from './store'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { STAGE_INFO } from './engine/catalog'
+import { WEEKDAYS, acceptDelivery, availableCash, endDay, reserved, serveCustomer, weekdayIndex, withdraw } from './engine/engine'
+import type { Customer, Delivery, GameState, OpSource, StageId } from './engine/types'
+import { UiIcon, type UiIconName } from './game/icons'
+import { daySummary, shortOp, stageProgress, type DaySummary } from './game/progress'
+import { DAY_END, DAY_START, World, type Leaving } from './game/World'
+import { act, loadGame, newGame, useGame } from './store'
 import { AdaptationTab } from './ui/AdaptationTab'
 import { AutomationTab } from './ui/AutomationTab'
 import { describeOp, rub } from './ui/format'
@@ -11,195 +13,358 @@ import { GrowthTab } from './ui/GrowthTab'
 import { OpsTab } from './ui/OpsTab'
 import { ProductsTab } from './ui/ProductsTab'
 import { ReportTab } from './ui/ReportTab'
-import { Scene } from './ui/Scene'
+import { SimTab } from './ui/SimTab'
 
-type TabId = 'products' | 'ops' | 'report' | 'auto' | 'adapt' | 'growth'
-const TABS: { id: TabId; label: string }[] = [
-  { id: 'products', label: 'Товары и закупки' },
-  { id: 'ops', label: 'Операции' },
-  { id: 'report', label: 'Отчёт и сверка' },
-  { id: 'auto', label: 'Автоматизация' },
-  { id: 'adapt', label: 'Адаптация' },
-  { id: 'growth', label: 'Развитие' },
+type WinId = 'stock' | 'auto' | 'ops' | 'report' | 'adapt' | 'growth' | 'sim'
+const DOCK: { id: WinId; label: string; icon: UiIconName; title: string }[] = [
+  { id: 'stock', label: 'Склад', icon: 'box', title: 'Склад, закупки и цены' },
+  { id: 'auto', label: 'Автоматика', icon: 'robot', title: 'Правила автозаказа' },
+  { id: 'ops', label: 'Журнал', icon: 'book', title: 'Журнал операций' },
+  { id: 'report', label: 'Отчёт', icon: 'chart', title: 'Отчёт и сверка' },
+  { id: 'adapt', label: 'Прогноз', icon: 'brain', title: 'Адаптация: прогноз спроса' },
+  { id: 'growth', label: 'Развитие', icon: 'flag', title: 'Развитие бизнеса' },
+  { id: 'sim', label: 'Перемотка', icon: 'ff', title: 'Перемотка: много дней сразу' },
 ]
+
+/** Игровых минут за реальную секунду на скорости ×1: день 8:00–22:00 длится 70 секунд */
+const MIN_PER_SEC = 12
+/** Сколько игровых минут продавец тратит на одного покупателя */
+const SERVICE_MIN = { stall: 11, shop: 4.5 }
+/** Через сколько игровых минут помощник сам принимает приехавшую поставку */
+const AUTO_ACCEPT_MIN = 60
+
+// Доля покупателей, пришедших к моменту t (0…1) дня: пики в обед и вечером
+const ARRIVAL_CDF = (() => {
+  const n = 200
+  const w = Array.from({ length: n }, (_, i) => {
+    const t = (i + 0.5) / n
+    return 1 + 1.2 * Math.exp(-(((t - 0.32) / 0.07) ** 2)) + 1.5 * Math.exp(-(((t - 0.72) / 0.08) ** 2))
+  })
+  const total = w.reduce((a, b) => a + b, 0)
+  let accum = 0
+  return [0, ...w.map((x) => (accum += x) / total)]
+})()
+function arrivalShare(t: number): number {
+  if (t <= 0) return 0
+  if (t >= 1) return 1
+  const x = t * (ARRIVAL_CDF.length - 1)
+  const i = Math.floor(x)
+  return ARRIVAL_CDF[i] + (ARRIVAL_CDF[i + 1] - ARRIVAL_CDF[i]) * (x - i)
+}
 
 export default function App() {
   const { game, rev, toasts, saveState, loaded } = useGame()
   const [storeId, setStoreId] = useState('s1')
-  const [tab, setTab] = useState<TabId>(() => (new URLSearchParams(location.search).get('tab') as TabId) || 'products')
-  const [simDays, setSimDays] = useState(30)
-  const [withdrawOpen, setWithdrawOpen] = useState(false)
-  const [withdrawSum, setWithdrawSum] = useState('1000')
+  const [win, setWin] = useState<WinId | null>(() => (new URLSearchParams(location.search).get('win') as WinId) || null)
+  const [running, setRunning] = useState(false)
+  const [speed, setSpeed] = useState(1)
+  const [minute, setMinute] = useState(DAY_START)
+  const [leaving, setLeaving] = useState<Leaving[]>([])
+  const [summary, setSummary] = useState<DaySummary | null>(null)
+  const [levelUp, setLevelUp] = useState<StageId | null>(null)
+  const [wallet, setWallet] = useState(false)
   const [confirmNew, setConfirmNew] = useState(false)
+
+  const clockDay = useRef(0)
+  const startLens = useRef<Record<string, number>>({})
+  const acc = useRef<Record<string, number>>({})
+  const seen = useRef<Record<number, number>>({})
+  const minuteRef = useRef(minute)
+  minuteRef.current = minute
+  const prevStage = useRef<StageId | null>(null)
+  const leaveKey = useRef(1)
 
   useEffect(() => {
     loadGame()
   }, [])
 
-  const store = game.stores.find((s) => s.id === storeId) ?? game.stores[0]
-  const storeName = (id: string | null) => (id ? (game.stores.find((s) => s.id === id)?.name ?? id) : 'компания')
-  const storeOps = game.ops.filter((o) => o.storeId === store.id || o.storeId === null).slice(-7).reverse()
-  const lastOp = game.ops[game.ops.length - 1]
-  const first = store.queue[0]
-  const res = reserved(game)
-
-  const closeDay = () => {
-    const day = game.day
-    act((g) => endDay(g, 'sim'), { quiet: true })
-    const s = summarize(game.ops, { fromDay: day, toDay: day, storeId: 'all' })
-    const auto = game.autoLog.filter((e) => e.day === day && e.result === 'ordered').length
-    toast('info', `День ${day} закрыт: выручка ${rub(s.revenue)}, результат ${rub(s.result)}${s.unitsMissed ? `, упущено ${s.unitsMissed} шт.` : ''}${auto ? `, автозаказ: ${auto} поз.` : ''}`)
+  // Новый день (после закрытия или перемотки) — часы снова на 8:00
+  if (loaded && clockDay.current !== game.day) {
+    clockDay.current = game.day
+    startLens.current = {}
+    acc.current = {}
+    seen.current = {}
+    if (minute !== DAY_START) setMinute(DAY_START)
   }
+
+  useEffect(() => {
+    if (!loaded) return
+    if (prevStage.current && prevStage.current !== game.stage) {
+      setLevelUp(game.stage)
+      setWin(null)
+    }
+    prevStage.current = game.stage
+  }, [loaded, game.stage, rev])
+
+  const store = game.stores.find((s) => s.id === storeId) ?? game.stores[0]
+  const storeIndex = game.stores.indexOf(store)
+
+  /** Сколько покупателей уже пришло и ждёт в точке к текущему времени */
+  const waitingCount = useCallback(
+    (g: GameState, sid: string, m: number) => {
+      const st = g.stores.find((s) => s.id === sid)!
+      if (startLens.current[sid] === undefined) startLens.current[sid] = st.queue.length
+      const total = startLens.current[sid]
+      const served = total - st.queue.length
+      const arrived = Math.ceil(total * arrivalShare((m - DAY_START) / (DAY_END - DAY_START)))
+      return Math.max(0, Math.min(st.queue.length, arrived - served))
+    },
+    [],
+  )
+
+  const serve = useCallback((sid: string, c: Customer, source: OpSource) => {
+    act((g) => serveCustomer(g, sid, c.id, source), { quiet: true })
+    const g = gameRef.current
+    const op = g.ops[g.ops.length - 1]
+    if (sid !== storeRef.current) return
+    const item: Leaving = { key: leaveKey.current++, customer: c, happy: op.type === 'sale', amount: op.amount, missed: (op.missed ?? []).map((m) => m.productId) }
+    setLeaving((l) => [...l.slice(-5), item])
+    setTimeout(() => setLeaving((l) => l.filter((x) => x.key !== item.key)), 1700)
+  }, [])
+  const gameRef = useRef(game)
+  gameRef.current = game
+  const storeRef = useRef(store.id)
+  storeRef.current = store.id
+
+  const finishDay = useCallback(() => {
+    const g = gameRef.current
+    const day = g.day
+    setRunning(false)
+    act((x) => endDay(x, 'sim'), { quiet: true })
+    setSummary(daySummary(gameRef.current, day))
+  }, [])
+
+  // Игровой цикл: время, приход покупателей, работа продавца
+  const paused = !running || win !== null || summary !== null || levelUp !== null
+  useEffect(() => {
+    if (paused || !loaded) return
+    const id = setInterval(() => {
+      const g = gameRef.current
+      const dm = (MIN_PER_SEC * speed) / 10
+      const m = Math.min(DAY_END, minuteRef.current + dm)
+      // Поставку, которую игрок не принял за час, принимает помощник
+      for (const d of [...g.deliveries]) {
+        if (d.status !== 'arrived') continue
+        seen.current[d.id] ??= m
+        if (m - seen.current[d.id] >= AUTO_ACCEPT_MIN) act((x) => acceptDelivery(x, d.id, 'sim'), { quiet: true })
+      }
+      for (const st of g.stores) {
+        const svc = SERVICE_MIN[st.kind]
+        acc.current[st.id] = (acc.current[st.id] ?? 0) + dm
+        let w = waitingCount(g, st.id, m)
+        if (w === 0) acc.current[st.id] = Math.min(acc.current[st.id], svc)
+        while (w > 0 && acc.current[st.id] >= svc) {
+          acc.current[st.id] -= svc
+          serve(st.id, st.queue[0], 'sim')
+          w--
+        }
+      }
+      setMinute(m)
+      if (m >= DAY_END) finishDay()
+    }, 100)
+    return () => clearInterval(id)
+  }, [paused, loaded, speed, serve, finishDay, waitingCount])
+
+  const waiting = useMemo(() => (loaded ? store.queue.slice(0, waitingCount(game, store.id, minute)) : []), [loaded, store, minute, rev, waitingCount, game]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!loaded) return <div className="loading">Загружаем сохранение…</div>
 
+  const progress = stageProgress(game)
+  const res = reserved(game)
+  const hh = Math.floor(minute / 60)
+  const mm = String(Math.floor(minute % 60)).padStart(2, '0')
+  const night = minute > DAY_START + (DAY_END - DAY_START) * 0.85
+  const hasStock = Object.values(store.stock).some((q) => q > 0)
+  const storeDeliveries = game.deliveries.filter((d) => d.storeId === store.id)
+  const arrived = storeDeliveries.some((d) => d.status === 'arrived')
+  const playerSold = game.ops.some((o) => o.type === 'sale' && o.source === 'player')
+
+  // Подсказка новичку: одна, самая важная на сейчас
+  let coach: { text: string; target: 'stock' | 'truck' | 'customer' | 'play' | 'auto' | 'growth' } | null = null
+  if (!hasStock && storeDeliveries.length === 0) coach = { text: 'Полки пустые. Откройте «Склад» и закажите товар у поставщика.', target: 'stock' }
+  else if (arrived) coach = { text: 'Приехал поставщик! Нажмите на грузовик — товар встанет на полки, деньги спишутся. Через час помощник примет сам.', target: 'truck' }
+  else if (!running && !playerSold) coach = { text: 'Нажмите ▶ — начнётся день, придут покупатели.', target: 'play' }
+  else if (waiting.length > 0 && !playerSold) coach = { text: 'Нажмите на покупателя, чтобы продать ему корзину. Помощник тоже обслуживает, но медленнее.', target: 'customer' }
+  else if (progress.ready) coach = { text: `Можно расти: «${progress.next}». Откройте «Развитие».`, target: 'growth' }
+  else if (game.rules.length === 0 && game.day >= 2) coach = { text: 'Совет: в «Автоматике» настройте автозаказ, чтобы полки не пустели.', target: 'auto' }
+
+  const ticker = game.ops.filter((o) => o.storeId === store.id || o.storeId === null).slice(-4).reverse()
+  const storeName = (id: string | null) => (id ? (game.stores.find((s) => s.id === id)?.name ?? id) : 'компания')
+  const winDef = DOCK.find((d) => d.id === win)
+
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="logo" aria-hidden>
-            <svg viewBox="0 0 24 24" width="22" height="22">
-              <path d="M3 9 L5 4 H19 L21 9 Z" fill="#b5523b" />
-              <rect x="4" y="9" width="16" height="11" fill="#efe6d4" stroke="#22201c" strokeWidth="1.5" />
-              <rect x="9" y="13" width="6" height="7" fill="#22201c" />
-            </svg>
+    <div className={`game ${paused ? 'is-paused' : ''}`}>
+      {/* ───── верхний HUD ───── */}
+      <header className="hud">
+        <button className={`hud-card level ${progress.ready ? 'ready' : ''}`} onClick={() => setWin('growth')} title="Развитие бизнеса">
+          <UiIcon name="store" size={30} />
+          <span className="level-text">
+            <span className="level-name">{STAGE_INFO[game.stage].title}</span>
+            <span className="level-bar">
+              <span style={{ width: `${progress.pct}%` }} />
+            </span>
+            <span className="level-sub">{progress.ready ? `можно: ${progress.next}` : `до «${progress.next}» ${progress.pct}%`}</span>
           </span>
-          <div>
-            <div className="brand-name">От ларька до сети</div>
-            <div className="muted small">
-              День {game.day}, {WEEKDAYS[weekdayIndex(game.day)]} · {STAGE_INFO[game.stage].title}
-            </div>
+        </button>
+
+        <div className="hud-card clock">
+          <UiIcon name={night ? 'moon' : 'sun'} size={28} />
+          <div className="clock-text">
+            <span className="clock-time">
+              {hh}:{mm}
+            </span>
+            <span className="clock-day">
+              День {game.day} · {WEEKDAYS[weekdayIndex(game.day)]}
+            </span>
+          </div>
+          <div className="clock-buttons">
+            <button className={`round ${coach?.target === 'play' ? 'pulse' : ''}`} onClick={() => setRunning(!running)} aria-label={running ? 'Пауза' : 'Играть'} title={running ? 'Пауза' : 'Играть'}>
+              <UiIcon name={running ? 'pause' : 'play'} size={22} />
+            </button>
+            {[1, 2, 4].map((s) => (
+              <button key={s} className={`speed ${speed === s ? 'on' : ''}`} onClick={() => setSpeed(s)} aria-label={`Скорость ×${s}`}>
+                ×{s}
+              </button>
+            ))}
+            <button className="speed end" onClick={finishDay} title="Закрыть день: оставшихся покупателей обслужит помощник">
+              Закрыть день
+            </button>
           </div>
         </div>
-        <div className="money">
-          <Money label="Касса бизнеса" value={game.cash} tone={game.cash < 0 ? 'neg' : undefined} />
-          <Money label="Свободно" value={availableCash(game)} hint={res ? `${rub(res)} ждут оплаты поставок` : 'ничего не зарезервировано'} />
-          <Money label="Забрал владелец" value={game.ownerWallet} hint="отдельно от кассы" owner />
-        </div>
-        <div className="top-actions">
-          <span className={`save ${saveState}`}>{saveState === 'saving' ? 'сохраняю…' : saveState === 'error' ? 'не сохранилось' : 'сохранено'}</span>
-          {confirmNew ? (
-            <span className="row-actions">
-              <span className="small">Удалить прогресс?</span>
-              <button
-                className="btn danger"
-                onClick={() => {
-                  newGame()
-                  setStoreId('s1')
-                  setConfirmNew(false)
-                }}
-              >
-                Да
-              </button>
-              <button className="btn ghost" onClick={() => setConfirmNew(false)}>
-                Нет
-              </button>
+
+        <div className="hud-money">
+          <div className={`hud-card money ${game.cash < 0 ? 'neg' : ''}`} title={`Касса бизнеса. Свободно ${rub(availableCash(game))}${res ? `, ${rub(res)} ждут оплаты поставок` : ''}`}>
+            <UiIcon name="coin" size={30} />
+            <span>
+              <span className="money-big">{rub(game.cash)}</span>
+              <span className="money-small">{res ? `свободно ${rub(availableCash(game))}` : 'касса бизнеса'}</span>
             </span>
-          ) : (
-            <button className="btn ghost" onClick={() => setConfirmNew(true)}>
-              Новая игра
-            </button>
-          )}
+          </div>
+          <button className="hud-card money owner" onClick={() => setWallet(!wallet)} title="Деньги, которые вы забрали себе">
+            <UiIcon name="piggy" size={30} />
+            <span>
+              <span className="money-big">{rub(game.ownerWallet)}</span>
+              <span className="money-small">в кармане владельца</span>
+            </span>
+          </button>
+          {wallet && <WalletPopover onClose={() => setWallet(false)} free={availableCash(game)} />}
+          <span className={`save ${saveState}`} title="Прогресс сохраняется в браузере">
+            {saveState === 'saving' ? 'сохраняю…' : saveState === 'error' ? 'не сохранилось' : 'сохранено'}
+          </span>
         </div>
       </header>
 
       {game.stores.length > 1 && (
-        <nav className="store-tabs" aria-label="Точки сети">
-          {game.stores.map((s) => (
-            <button key={s.id} className={s.id === store.id ? 'active' : ''} onClick={() => setStoreId(s.id)}>
+        <nav className="store-chips" aria-label="Точки сети">
+          {game.stores.map((s, i) => (
+            <button key={s.id} className={s.id === store.id ? 'on' : ''} onClick={() => setStoreId(s.id)}>
+              <span className="chip-num">{i + 1}</span>
               {s.name}
-              <span className="muted small"> · очередь {s.queue.length}</span>
             </button>
           ))}
         </nav>
       )}
 
-      <main className="stage-grid">
-        <section className="panel scene-panel">
-          <div className="panel-head">
-            <h2>{store.name}</h2>
-            <span className="muted small">
-              в очереди {store.queue.length} · склад до {store.kind === 'shop' ? 200 : 60} шт. на товар
+      {/* ───── мир ───── */}
+      <main className="world-box">
+        <World
+          game={game}
+          store={store}
+          storeIndex={storeIndex}
+          minute={minute}
+          waiting={waiting}
+          leaving={leaving}
+          hint={coach?.target === 'truck' ? 'truck' : coach?.target === 'customer' ? 'customer' : null}
+          onServe={(c) => serve(store.id, c, 'player')}
+          onAccept={(d: Delivery) => act((g) => acceptDelivery(g, d.id, 'player'))}
+        />
+        {coach && !win && !summary && !levelUp && (
+          <div className="coach" role="status">
+            <span className="coach-face" aria-hidden>
+              !
             </span>
+            {coach.text}
           </div>
-          <Scene
-            game={game}
-            store={store}
-            lastOp={lastOp}
-            onServe={(id) => act((g) => serveCustomer(g, store.id, id, 'player'))}
-            onAccept={(d) => act((g) => acceptDelivery(g, d.id, 'player'))}
-          />
-          <div className="actions">
-            <button className="btn primary" disabled={!first} onClick={() => act((g) => serveCustomer(g, store.id, undefined, 'player'))}>
-              Обслужить покупателя
-              {first && <span className="btn-sub">{first.items.map((i) => `${PRODUCT_BY_ID[i.productId].name} ×${i.qty}`).join(', ')}</span>}
-            </button>
-            <button className="btn" onClick={closeDay} title="Оставшихся покупателей обслужит продавец, спишется аренда, обновится прогноз, сработают правила">
-              Закрыть день {game.day}
-              <span className="btn-sub">остальных обслужит продавец</span>
-            </button>
-            <div className="sim">
-              <select value={simDays} onChange={(e) => setSimDays(Number(e.target.value))} aria-label="Сколько дней симулировать">
-                {[7, 30, 90, MAX_SIM_DAYS].map((d) => (
-                  <option key={d} value={d}>
-                    {d} дн.
-                  </option>
-                ))}
-              </select>
-              <button className="btn" onClick={() => act((g) => simulateDays(g, simDays))}>
-                Симулировать
-                <span className="btn-sub">большой поток операций</span>
-              </button>
-            </div>
-            {withdrawOpen ? (
-              <form
-                className="withdraw"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  const r = act((g) => withdraw(g, Number(withdrawSum)))
-                  if (r?.ok) setWithdrawOpen(false)
-                }}
-              >
-                <input type="number" min={1} value={withdrawSum} onChange={(e) => setWithdrawSum(e.target.value)} aria-label="Сумма" autoFocus />
-                <button className="btn primary" type="submit">
-                  Забрать
-                </button>
-                <button className="btn ghost" type="button" onClick={() => setWithdrawOpen(false)} aria-label="Закрыть">
-                  Отмена
-                </button>
-              </form>
-            ) : (
-              <button className="btn ghost" onClick={() => setWithdrawOpen(true)}>
-                Забрать деньги себе
-              </button>
-            )}
-          </div>
-        </section>
-
-        <aside className="panel feed">
-          <div className="panel-head">
-            <h2>Что произошло</h2>
-          </div>
-          <Feed game={game} ops={storeOps} storeName={storeName} />
-        </aside>
+        )}
+        {!running && !coach && <div className="paused-badge">пауза · нажмите ▶</div>}
+        <button className="ticker" onClick={() => setWin('ops')} title="Открыть журнал операций">
+          {ticker.map((op) => {
+            const s = shortOp(op)
+            return (
+              <span key={op.id} className={`tick ${s.tone}`} title={describeOp(op, storeName)}>
+                {s.text}
+              </span>
+            )
+          })}
+          {ticker.length === 0 && <span className="tick info">Здесь появятся продажи, поставки и расходы</span>}
+        </button>
       </main>
 
-      <section className="panel tabs-panel">
-        <div className="tabs" role="tablist">
-          {TABS.map((t) => (
-            <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'active' : ''} onClick={() => setTab(t.id)}>
-              {t.label}
-              {t.id === 'products' && game.deliveries.some((d) => d.status === 'arrived') && <span className="dot" aria-label="есть поставка" />}
+      {/* ───── панель действий ───── */}
+      <nav className="dock" aria-label="Меню игры">
+        {DOCK.map((d) => {
+          const badge = d.id === 'stock' && arrived ? '!' : d.id === 'growth' && progress.ready ? '!' : d.id === 'auto' && game.rules.length ? String(game.rules.length) : null
+          const pulse = coach?.target === d.id
+          return (
+            <button key={d.id} className={`dock-btn ${pulse ? 'pulse' : ''}`} onClick={() => setWin(d.id)}>
+              <UiIcon name={d.icon} size={34} />
+              <span>{d.label}</span>
+              {badge && <span className="badge">{badge}</span>}
             </button>
-          ))}
+          )
+        })}
+        <span className="dock-spacer" />
+        {confirmNew ? (
+          <span className="dock-confirm">
+            Начать заново?
+            <button className="gbtn red small" onClick={() => { newGame(); setStoreId('s1'); setConfirmNew(false); setRunning(false) }}>
+              Да
+            </button>
+            <button className="gbtn small" onClick={() => setConfirmNew(false)}>
+              Нет
+            </button>
+          </span>
+        ) : (
+          <button className="dock-btn small" onClick={() => setConfirmNew(true)} title="Новая игра">
+            <UiIcon name="restart" size={26} />
+            <span>Заново</span>
+          </button>
+        )}
+      </nav>
+
+      {/* ───── окна ───── */}
+      {win && winDef && (
+        <Modal title={winDef.title} icon={winDef.icon} onClose={() => setWin(null)}>
+          {win === 'stock' && <ProductsTab game={game} store={store} />}
+          {win === 'ops' && <OpsTab game={game} rev={rev} />}
+          {win === 'report' && <ReportTab game={game} rev={rev} />}
+          {win === 'auto' && <AutomationTab key={store.id} game={game} storeId={store.id} />}
+          {win === 'adapt' && <AdaptationTab game={game} storeId={store.id} />}
+          {win === 'growth' && <GrowthTab game={game} onStoreOpened={(id) => { setStoreId(id); setWin(null) }} />}
+          {win === 'sim' && <SimTab game={game} onDone={() => setWin('report')} />}
+        </Modal>
+      )}
+
+      {summary && <DaySummaryModal s={summary} onNext={() => { setSummary(null); setRunning(true) }} onReport={() => { setSummary(null); setWin('report') }} />}
+      {levelUp && (
+        <div className="overlay">
+          <div className="gwin levelup" role="dialog" aria-label="Новый уровень">
+            <div className="levelup-burst">
+              <UiIcon name="store" size={64} />
+            </div>
+            <h2>Новый уровень: {STAGE_INFO[levelUp].title}!</h2>
+            <ul>
+              {STAGE_INFO[levelUp].perks.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+            <p className="muted small">Склад новых товаров пуст — загляните на «Склад».</p>
+            <button className="gbtn green big" onClick={() => setLevelUp(null)}>
+              Отлично!
+            </button>
+          </div>
         </div>
-        {tab === 'products' && <ProductsTab game={game} store={store} />}
-        {tab === 'ops' && <OpsTab game={game} rev={rev} />}
-        {tab === 'report' && <ReportTab game={game} rev={rev} />}
-        {tab === 'auto' && <AutomationTab key={store.id} game={game} storeId={store.id} />}
-        {tab === 'adapt' && <AdaptationTab game={game} storeId={store.id} />}
-        {tab === 'growth' && <GrowthTab game={game} onStoreOpened={setStoreId} />}
-      </section>
+      )}
 
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
@@ -212,41 +377,109 @@ export default function App() {
   )
 }
 
-function Money({ label, value, hint, tone, owner }: { label: string; value: number; hint?: string; tone?: 'neg'; owner?: boolean }) {
+function Modal({ title, icon, onClose, children }: { title: string; icon: UiIconName; onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   return (
-    <div className={`money-item ${owner ? 'owner' : ''}`}>
-      <div className="money-label">{label}</div>
-      <div className={`money-value ${tone ?? ''}`}>{rub(value)}</div>
-      {hint && <div className="money-hint">{hint}</div>}
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <section className="gwin" role="dialog" aria-label={title}>
+        <header className="gwin-head">
+          <UiIcon name={icon} size={30} />
+          <h2>{title}</h2>
+          <span className="gwin-note">игра на паузе</span>
+          <button className="gwin-close" onClick={onClose} aria-label="Закрыть окно">
+            <UiIcon name="close" size={22} />
+          </button>
+        </header>
+        <div className="gwin-body">{children}</div>
+      </section>
     </div>
   )
 }
 
-function Feed({ game, ops, storeName }: { game: GameState; ops: GameState['ops']; storeName: (id: string | null) => string }) {
-  const msgs = game.messages.slice(-3).reverse()
+function WalletPopover({ free, onClose }: { free: number; onClose: () => void }) {
+  const [sum, setSum] = useState(String(Math.max(0, Math.floor(free / 2 / 100) * 100) || 100))
   return (
-    <div className="feed-body">
-      {msgs.map((m) => (
-        <div key={m.id} className={`msg ${m.kind}`}>
-          <span className="msg-day">день {m.day}</span>
-          {m.text}
+    <form
+      className="popover"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const r = act((g) => withdraw(g, Number(sum)))
+        if (r?.ok) onClose()
+      }}
+    >
+      <div className="small">Забрать деньги из кассы себе. Это не расход бизнеса, но на закупки останется меньше. Свободно {rub(free)}.</div>
+      <div className="row">
+        <input type="number" min={1} value={sum} onChange={(e) => setSum(e.target.value)} aria-label="Сумма" autoFocus />
+        <button className="gbtn green" type="submit">
+          Забрать
+        </button>
+        <button className="gbtn" type="button" onClick={onClose}>
+          Отмена
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function DaySummaryModal({ s, onNext, onReport }: { s: DaySummary; onNext: () => void; onReport: () => void }) {
+  return (
+    <div className="overlay">
+      <div className="gwin summary" role="dialog" aria-label={`Итоги дня ${s.day}`}>
+        <header className="gwin-head">
+          <UiIcon name="moon" size={30} />
+          <h2>Итоги дня {s.day}</h2>
+        </header>
+        <div className="gwin-body">
+          <div className="sum-grid">
+            <div className="sum-cell big">
+              <span>Выручка</span>
+              <b className="pos">+{rub(s.revenue)}</b>
+            </div>
+            <div className="sum-cell big">
+              <span>Результат дня</span>
+              <b className={s.result >= 0 ? 'pos' : 'neg'}>{s.result >= 0 ? '+' : ''}{rub(s.result)}</b>
+            </div>
+            <div className="sum-cell">
+              <span>Закупки</span>
+              <b>−{rub(s.purchases)}</b>
+            </div>
+            <div className="sum-cell">
+              <span>Аренда, зарплата, доставка</span>
+              <b>−{rub(s.opex)}</b>
+            </div>
+            <div className="sum-cell">
+              <span>Довольных покупателей</span>
+              <b>{s.served}</b>
+            </div>
+            <div className="sum-cell">
+              <span>Ушли ни с чем</span>
+              <b className={s.missedCustomers ? 'neg' : ''}>{s.missedCustomers}</b>
+            </div>
+          </div>
+          {s.missedUnits.length > 0 && (
+            <p className="sum-line warn">Не хватило: {s.missedUnits.map((m) => `${m.name} ${m.qty} шт.`).join(', ')}. Закажите больше или настройте автозаказ.</p>
+          )}
+          {s.autoOrders > 0 && <p className="sum-line">Автоматика заказала {s.autoUnits} шт. — привезут утром.</p>}
+          {s.forecastMoves.length > 0 && (
+            <p className="sum-line">
+              Прогноз спроса уточнился: {s.forecastMoves.map((m) => `${m.name} ${m.before.toFixed(1)} → ${m.after.toFixed(1)}`).join(', ')}.
+            </p>
+          )}
+          <p className="sum-line muted">В кассе {rub(s.cash)}.</p>
+          <div className="sum-actions">
+            <button className="gbtn" onClick={onReport}>
+              Подробный отчёт
+            </button>
+            <button className="gbtn green big" onClick={onNext} autoFocus>
+              Следующий день ▶
+            </button>
+          </div>
         </div>
-      ))}
-      <ol className="feed-ops">
-        {ops.map((op) => (
-          <li key={op.id} className={`feed-op ${op.type}`}>
-            <span className="muted small">
-              №{op.id} · день {op.day}
-            </span>
-            <div>{describeOp(op, storeName)}</div>
-          </li>
-        ))}
-        {ops.length === 0 && (
-          <li className="muted">
-            Здесь будет видно, как каждое действие меняет кассу и остатки. Начните с вкладки «Товары и закупки» ниже: закажите товар и примите поставку.
-          </li>
-        )}
-      </ol>
+      </div>
     </div>
   )
 }
