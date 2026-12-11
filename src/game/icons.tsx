@@ -117,7 +117,7 @@ export function ProductIcon({ id, size = 28 }: { id: string; size?: number }) {
   )
 }
 
-export type UiIconName = 'box' | 'robot' | 'book' | 'chart' | 'brain' | 'flag' | 'ff' | 'play' | 'pause' | 'coin' | 'piggy' | 'close' | 'truck' | 'sun' | 'moon' | 'restart' | 'store' | 'help' | 'check' | 'cross' | 'sad' | 'search' | 'lock' | 'star' | 'trash' | 'bag' | 'worker' | 'scales' | 'up' | 'down' | 'chain' | 'hand'
+export type UiIconName = 'box' | 'robot' | 'book' | 'chart' | 'brain' | 'flag' | 'ff' | 'play' | 'pause' | 'coin' | 'piggy' | 'close' | 'truck' | 'sun' | 'moon' | 'restart' | 'store' | 'help' | 'check' | 'cross' | 'sad' | 'search' | 'lock' | 'star' | 'trash' | 'bag' | 'worker' | 'scales' | 'up' | 'down' | 'chain' | 'hand' | 'music' | 'mute'
 
 export function UiIcon({ name, size = 26 }: { name: UiIconName; size?: number }) {
   const body = (() => {
@@ -237,6 +237,16 @@ export function UiIcon({ name, size = 26 }: { name: UiIconName; size?: number })
             <path d="M3 9 l2 -5 h14 l2 5 z" fill="#e2553e" />
             <rect x="4" y="9" width="16" height="11" fill="#fff4dc" />
             <rect x="10" y="13" width="4" height="7" fill="#7a4e2d" />
+          </>
+        )
+      case 'music':
+      case 'mute':
+        return (
+          <>
+            <path d="M9 17.5 V6.2 l10 -2.2 v11.5" fill="none" strokeWidth="2" />
+            <ellipse cx="6.6" cy="17.8" rx="2.8" ry="2.3" fill="#8e6ad8" />
+            <ellipse cx="16.6" cy="15.6" rx="2.8" ry="2.3" fill="#8e6ad8" />
+            {name === 'mute' && <path d="M3.5 3.5 L20.5 20.5" stroke="#d64535" strokeWidth="2.8" />}
           </>
         )
       case 'help':

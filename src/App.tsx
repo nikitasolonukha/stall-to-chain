@@ -4,6 +4,7 @@ import { WEEKDAYS, acceptDelivery, availableCash, endDay, reserved, serveCustome
 import type { Customer, Delivery, GameState, OpSource, StageId } from './engine/types'
 import { UiIcon, type UiIconName } from './game/icons'
 import { daySummary, shortOp, stageProgress, type DaySummary } from './game/progress'
+import { music } from './game/music'
 import { TUTORIAL, Tutorial } from './game/Tutorial'
 import { DAY_END, DAY_START, World, type Leaving } from './game/World'
 import { act, loadGame, newGame, useGame } from './store'
@@ -35,6 +36,7 @@ const SERVICE_MIN = { stall: 11, shop: 4.5 }
 const AUTO_ACCEPT_MIN = 60
 /** Отметка в браузере, что обучение пройдено или пропущено */
 const TUT_KEY = 'stall-to-chain:tutorial'
+const MUSIC_KEY = 'stall-to-chain:music'
 
 // Доля покупателей, пришедших к моменту t (0…1) дня: пики в обед и вечером
 const ARRIVAL_CDF = (() => {
@@ -67,6 +69,23 @@ export default function App() {
   const [levelUp, setLevelUp] = useState<StageId | null>(null)
   const [wallet, setWallet] = useState(false)
   const [confirmNew, setConfirmNew] = useState(false)
+  const [musicOn, setMusicOn] = useState(() => localStorage.getItem(MUSIC_KEY) !== 'off')
+  useEffect(() => {
+    localStorage.setItem(MUSIC_KEY, musicOn ? 'on' : 'off')
+    if (!musicOn) {
+      music.stop()
+      return
+    }
+    // браузер включает звук только после первого касания страницы
+    const go = () => music.start()
+    go()
+    window.addEventListener('pointerdown', go)
+    window.addEventListener('keydown', go)
+    return () => {
+      window.removeEventListener('pointerdown', go)
+      window.removeEventListener('keydown', go)
+    }
+  }, [musicOn])
   const [tut, setTut] = useState<number | null>(null)
   const tutChecked = useRef(false)
 
@@ -159,7 +178,9 @@ export default function App() {
   }, [])
 
   // Игровой цикл: время, приход покупателей, работа продавца
-  const paused = !running || win !== null || summary !== null || levelUp !== null || !!tutStep?.pause
+  // в обучении первый покупатель замирает у прилавка, пока игрок на него не нажмёт
+  const tutFreeze = !!tutStep?.freeze && loaded && waitingCount(game, store.id, minute) > 0
+  const paused = !running || win !== null || summary !== null || levelUp !== null || !!tutStep?.pause || tutFreeze
   useEffect(() => {
     if (paused || !loaded) return
     const id = setInterval(() => {
@@ -348,6 +369,15 @@ export default function App() {
           )
         })}
         <span className="dock-spacer" />
+        <button
+          className={`dock-btn small${musicOn ? '' : ' off'}`}
+          aria-pressed={musicOn}
+          onClick={() => setMusicOn(!musicOn)}
+          title={musicOn ? 'Выключить музыку' : 'Включить спокойную музыку'}
+        >
+          <UiIcon name={musicOn ? 'music' : 'mute'} size={26} />
+          <span>Музыка</span>
+        </button>
         <button className="dock-btn small" data-tut="help" onClick={() => { setWin(null); setTut(0) }} title="Показать обучение ещё раз">
           <UiIcon name="help" size={26} />
           <span>Обучение</span>

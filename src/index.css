@@ -3086,3 +3086,6 @@ button.hud-card:active {
     max-height: calc(100vh - 300px);
   }
 }
+.dock-btn.off {
+  opacity: 0.75;
+}
