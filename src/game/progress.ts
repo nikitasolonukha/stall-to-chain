@@ -5,18 +5,20 @@ import type { GameState, Operation } from '../engine/types'
 import { fmt } from '../engine/engine'
 import { pname } from '../ui/format'
 
+/** Насколько выполнено одно условие: 0…1 */
+export function checkRatio(c: { ok: boolean; current: string; target: string }): number {
+  if (c.ok) return 1
+  const cur = Number(c.current.replace(/[^\d-]/g, ''))
+  const tgt = Number(c.target.replace(/[^\d]/g, ''))
+  if (!Number.isFinite(cur) || !tgt) return 0
+  return Math.max(0, Math.min(1, cur / tgt))
+}
+
 /** Прогресс до следующего этапа: среднее по условиям, каждое не больше 100% */
 export function stageProgress(g: GameState): { next: string | null; pct: number; ready: boolean } {
   const checks = g.stage === 'stall' ? upgradeChecks(g) : openStoreChecks(g)
   const next = g.stage === 'stall' ? STAGE_INFO.shop.title : g.stage === 'shop' ? STAGE_INFO.chain.title : 'новая точка'
-  const ratio = (c: { ok: boolean; current: string; target: string }) => {
-    if (c.ok) return 1
-    const cur = Number(c.current.replace(/[^\d-]/g, ''))
-    const tgt = Number(c.target.replace(/[^\d]/g, ''))
-    if (!Number.isFinite(cur) || !tgt) return 0
-    return Math.max(0, Math.min(1, cur / tgt))
-  }
-  const pct = Math.round((checks.reduce((s, c) => s + ratio(c), 0) / checks.length) * 100)
+  const pct = Math.round((checks.reduce((s, c) => s + checkRatio(c), 0) / checks.length) * 100)
   return { next, pct, ready: checks.every((c) => c.ok) }
 }
 

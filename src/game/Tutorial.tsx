@@ -1,0 +1,300 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { GameState } from '../engine/types'
+import { Mascot, UiIcon } from './icons'
+
+/** Что знает обучение о текущем положении дел */
+export interface TutCtx {
+  game: GameState
+  win: string | null
+  running: boolean
+}
+
+export interface TutStep {
+  /** CSS-селектор подсвечиваемого объекта; без него пузырь висит сверху по центру */
+  target?: string
+  title: string
+  text: string
+  /** Шаг выполнен, когда условие стало верным (игрок что-то сделал). Без условия — кнопка «Дальше» */
+  done?: (c: TutCtx) => boolean
+  /** Выполнить шаг кликом по подсвеченному объекту */
+  click?: boolean
+  /** Текст, пока подсвечивать нечего (например, покупатель ещё не пришёл) */
+  waiting?: string
+  /** Останавливать игровое время на этом шаге */
+  pause?: boolean
+}
+
+const hasPlayerOp = (g: GameState, type: string) => g.ops.some((o) => o.source === 'player' && o.type === type)
+
+export const TUTORIAL: TutStep[] = [
+  {
+    target: '.world-box',
+    title: 'Это ваш ларёк',
+    text: 'Здесь вы торгуете. К прилавку подходят покупатели, на полках виден товар. У вас 5 000 ₽ и пустые полки. Пройдём первый день вместе.',
+    pause: true,
+  },
+  {
+    target: '[data-tut="cash"]',
+    title: 'Касса бизнеса',
+    text: 'Деньги магазина. Из них вы платите поставщику, аренду и зарплату. Выручка от покупателей тоже падает сюда.',
+    pause: true,
+  },
+  {
+    target: '[data-tut="owner"]',
+    title: 'Копилка владельца',
+    text: 'Ваши личные деньги. Нажмите на неё, когда захотите забрать часть прибыли себе. Только помните: на закупки их уже не потратить.',
+    pause: true,
+  },
+  {
+    target: '[data-tut="level"]',
+    title: 'Уровень',
+    text: 'Полоса показывает путь до магазина. Она растёт от выручки, дней работы и свободных денег. Заполнится — можно расти.',
+    pause: true,
+  },
+  {
+    target: '[data-win="stock"]',
+    title: 'Откройте склад',
+    text: 'Товар закупают на складе. Нажмите «Склад».',
+    done: (c) => c.win === 'stock',
+    pause: true,
+  },
+  {
+    target: '.pcard',
+    title: 'Карточка товара',
+    text: 'Сверху — сколько лежит на полке. «Спрос» — сколько штук берут в день. Кнопками − и + меняются цена и количество в заказе.',
+    pause: true,
+  },
+  {
+    target: '[data-tut="fill"]',
+    title: 'Помощник посчитает',
+    text: 'Нажмите — помощник сам впишет, сколько каждого товара взять, чтобы хватило на 2 дня. Деньги на аренду он оставит.',
+    click: true,
+    done: (c) => c.game.deliveries.length > 0 || hasPlayerOp(c.game, 'purchase'),
+    pause: true,
+  },
+  {
+    target: '[data-tut="order"]',
+    title: 'Заказать',
+    text: 'Внизу видна сумма заказа. Нажмите «Заказать у поставщика». Деньги спишутся, только когда примете товар.',
+    done: (c) => c.game.deliveries.length > 0 || hasPlayerOp(c.game, 'purchase'),
+    pause: true,
+  },
+  {
+    target: '.gwin-close',
+    title: 'Закройте окно',
+    text: 'Пока окно открыто, время стоит. Закройте его крестиком.',
+    done: (c) => c.win === null,
+    pause: true,
+  },
+  {
+    target: '.truck',
+    title: 'Приехал поставщик',
+    text: 'Нажмите на грузовик — товар встанет на полки, а касса оплатит поставку. Если не нажать, через час примет помощник.',
+    done: (c) => !c.game.deliveries.some((d) => d.status === 'arrived'),
+    waiting: 'Ждём грузовик…',
+    pause: true,
+  },
+  {
+    target: '[data-tut="play"]',
+    title: 'Открываемся!',
+    text: 'Нажмите ▶ — часы пойдут с 8:00 до 22:00, начнут приходить покупатели. Кнопки ×2 и ×4 ускоряют время.',
+    done: (c) => c.running,
+  },
+  {
+    target: '.customer',
+    title: 'Первый покупатель',
+    text: 'Над ним корзина: что он хочет купить. Нажмите на покупателя — продадите сразу, над кассой выскочит монетка. Иначе продавец обслужит сам, но медленнее.',
+    done: (c) => hasPlayerOp(c.game, 'sale') || hasPlayerOp(c.game, 'missed'),
+    waiting: 'Ждём первого покупателя… Он вот-вот подойдёт к прилавку.',
+  },
+  {
+    target: '.ticker',
+    title: 'Лента событий',
+    text: 'Тут коротко всё, что случилось: продажи, поставки, расходы. Нажмите на ленту, и откроется полный журнал.',
+    pause: true,
+  },
+  {
+    target: '[data-win="auto"]',
+    title: 'Роботы',
+    text: 'Здесь собирают роботов, которые каждый вечер сами заказывают товар. Первый робот доступен уже в ларьке — так полки не опустеют.',
+    pause: true,
+  },
+  {
+    target: '[data-win="ops"]',
+    title: 'Журнал',
+    text: 'Каждая продажа, поставка и расход с поиском и фильтрами. У каждой записи видно, сколько стало в кассе и на полке.',
+    pause: true,
+  },
+  {
+    target: '[data-win="report"]',
+    title: 'Отчёт',
+    text: 'Сколько заработали и на что потратили. Печати «сходится» подтверждают, что касса и полки совпадают с журналом.',
+    pause: true,
+  },
+  {
+    target: '[data-win="adapt"]',
+    title: 'Прогноз',
+    text: 'Помощник учится: каждый вечер уточняет, сколько какого товара у вас спрашивают. Чем дольше играете, тем точнее заказы.',
+    pause: true,
+  },
+  {
+    target: '[data-win="growth"]',
+    title: 'Развитие',
+    text: 'Карта роста: ларёк → магазин → сеть. Показывает, что осталось сделать до следующего уровня.',
+    pause: true,
+  },
+  {
+    target: '[data-win="sim"]',
+    title: 'Перемотка',
+    text: 'Промотать сразу 7, 30 или 90 дней. Удобно, когда роботы настроены.',
+    pause: true,
+  },
+  {
+    target: '[data-tut="end-day"]',
+    title: 'Конец дня',
+    text: 'В 22:00 магазин закроется и покажет итоги дня. Можно закрыть и раньше этой кнопкой.',
+    pause: true,
+  },
+  {
+    target: '[data-tut="help"]',
+    title: 'Готово!',
+    text: 'Забудете, что где, — нажмите «Обучение», и я покажу ещё раз. Удачной торговли!',
+    pause: true,
+  },
+]
+
+interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+function useTargetRect(selector: string | undefined): Rect | null {
+  const [rect, setRect] = useState<Rect | null>(null)
+  useLayoutEffect(() => {
+    if (!selector) {
+      setRect(null)
+      return
+    }
+    let raf = 0
+    let last = ''
+    // объект может быть за краем панели или окна — прокручиваем к нему
+    document.querySelector(selector)?.scrollIntoView({ block: 'center', inline: 'center' })
+    const tick = () => {
+      const el = document.querySelector(selector)
+      const r = el?.getBoundingClientRect()
+      const next = r && r.width > 0 ? { x: r.x, y: r.y, w: r.width, h: r.height } : null
+      const key = next ? `${Math.round(next.x)},${Math.round(next.y)},${Math.round(next.w)},${Math.round(next.h)}` : ''
+      if (key !== last) {
+        last = key
+        setRect(next)
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => cancelAnimationFrame(raf)
+  }, [selector])
+  return rect
+}
+
+export function Tutorial({ step, index, total, onNext, onSkip }: { step: TutStep; index: number; total: number; onNext: () => void; onSkip: () => void }) {
+  const rect = useTargetRect(step.target)
+  const bubble = useRef<HTMLDivElement>(null)
+  const [bh, setBh] = useState(160)
+
+  // Шаг «нажмите на подсвеченное»: ловим клик по объекту и идём дальше
+  useEffect(() => {
+    if (!step.click || !step.target) return
+    const sel = step.target
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as Element).closest?.(sel)) setTimeout(onNext, 50)
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [step, onNext])
+
+  useLayoutEffect(() => {
+    if (bubble.current) setBh(bubble.current.offsetHeight)
+  })
+
+  const pad = 8
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  // подсветка не выходит за края экрана
+  const hole = rect
+    ? (() => {
+        const x = Math.max(3, rect.x - pad)
+        const y = Math.max(3, rect.y - pad)
+        const r = Math.min(vw - 3, rect.x + rect.w + pad)
+        const b = Math.min(vh - 3, rect.y + rect.h + pad)
+        return { x, y, w: r - x, h: b - y }
+      })()
+    : null
+  const needAction = !!step.done || !!step.click
+  const bw = Math.min(380, vw - 24)
+
+  // Пузырь ставим под объектом, если не влезает — над ним, если и так нет — поверх, в нижней части экрана
+  let pos: { left: number; top: number }
+  if (hole) {
+    const below = hole.y + hole.h + 16
+    const above = hole.y - 16 - bh
+    const top = below + bh < vh - 8 ? below : above > 8 ? above : Math.max(8, vh - bh - 12)
+    const left = Math.max(12, Math.min(vw - bw - 12, hole.x + hole.w / 2 - bw / 2))
+    pos = { left, top }
+  } else {
+    pos = { left: Math.max(12, vw / 2 - bw / 2), top: 90 }
+  }
+
+  return (
+    <div className="tut" aria-live="polite">
+      {hole ? (
+        <>
+          {/* четыре затемняющие полосы вокруг «окна»: клики по ним не проходят, а по объекту в окне — проходят */}
+          <div className="tut-dim" style={{ left: 0, top: 0, width: vw, height: Math.max(0, hole.y) }} />
+          <div className="tut-dim" style={{ left: 0, top: hole.y + hole.h, width: vw, height: Math.max(0, vh - hole.y - hole.h) }} />
+          <div className="tut-dim" style={{ left: 0, top: hole.y, width: Math.max(0, hole.x), height: hole.h }} />
+          <div className="tut-dim" style={{ left: hole.x + hole.w, top: hole.y, width: Math.max(0, vw - hole.x - hole.w), height: hole.h }} />
+          <div className={`tut-ring ${needAction ? 'act' : ''}`} style={{ left: hole.x, top: hole.y, width: hole.w, height: hole.h }} />
+
+        </>
+      ) : (
+        step.pause && <div className="tut-dim" style={{ inset: 0 }} />
+      )}
+      <div className="tut-bubble" ref={bubble} style={{ left: pos.left, top: pos.top, width: bw }} role="dialog" aria-label={`Обучение: ${step.title}`}>
+        <div className="tut-head">
+          <Mascot size={46} />
+          <div>
+            <span className="tut-count">
+              Обучение · {index + 1} из {total}
+            </span>
+            <b>{step.title}</b>
+          </div>
+        </div>
+        <p>{!rect && step.waiting ? step.waiting : step.text}</p>
+        <div className="tut-actions">
+          <button className="tut-skip" onClick={onSkip}>
+            Пропустить обучение
+          </button>
+          {needAction ? (
+            <span className="tut-do">
+              <UiIcon name="hand" size={20} /> нажмите на подсвеченное
+              <button className="tut-skip" onClick={onNext} title="Пропустить этот шаг">
+                дальше
+              </button>
+            </span>
+          ) : (
+            <button className="gbtn green" onClick={onNext} autoFocus>
+              {index + 1 === total ? 'Начать игру' : 'Дальше ▶'}
+            </button>
+          )}
+        </div>
+      </div>
+      {hole && needAction && (
+        <div className="tut-hand" style={{ left: hole.x + hole.w / 2 - 10, top: hole.y + hole.h / 2 - 4 }}>
+          <UiIcon name="hand" size={48} />
+        </div>
+      )}
+    </div>
+  )
+}

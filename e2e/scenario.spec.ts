@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
+// В основных сценариях обучение уже пройдено; само обучение проверяет отдельный тест
+const skipTutorial = (page: Page) => page.addInitScript(() => localStorage.setItem('stall-to-chain:tutorial', 'done'))
+
 // Сценарий из задания «Как проверить», пройденный в настоящем браузере.
 // Заодно снимает скриншоты в docs/screenshots.
 
@@ -11,6 +14,7 @@ const shot = async (page: Page, name: string, fullPage = false) => {
   await page.screenshot({ path: `docs/screenshots/${name}.png`, fullPage })
 }
 const openWin = (page: Page, label: string) => page.locator('.dock-btn', { hasText: label }).click()
+const radio = (page: Page, group: string, name: string) => page.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true }).click()
 const closeWin = (page: Page) => page.getByRole('button', { name: 'Закрыть окно' }).click()
 const rewind = async (page: Page, days: number) => {
   await openWin(page, 'Перемотка')
@@ -20,6 +24,7 @@ const rewind = async (page: Page, days: number) => {
 const okLevelUp = (page: Page) => page.getByRole('button', { name: 'Отлично!' }).click()
 
 test('основной сценарий: поставка, продажа, правило, поток операций, сверка, адаптация, развитие, сохранение', async ({ page }) => {
+  await skipTutorial(page)
   await page.goto('./')
   await expect(page.locator('.level-name')).toHaveText('Ларёк')
   await expect(page.locator('.coach')).toContainText('Полки пустые')
@@ -60,7 +65,7 @@ test('основной сценарий: поставка, продажа, пр�
   await page.getByRole('button', { name: 'Пауза' }).click()
 
   // 4. Правило автоматизации
-  await openWin(page, 'Автоматика')
+  await openWin(page, 'Роботы')
   await page.getByRole('button', { name: 'Добавить правило' }).click()
   await expect(page.getByText('Пополнение под прогноз').first()).toBeVisible()
   await closeWin(page)
@@ -71,22 +76,23 @@ test('основной сценарий: поставка, продажа, пр�
   expect(g.day).toBe(32)
   expect(g.ops.length).toBeGreaterThan(1000)
   expect(g.autoLog.some((e) => e.result === 'ordered')).toBe(true)
-  await openWin(page, 'Автоматика')
+  await openWin(page, 'Роботы')
   await shot(page, '06-automation')
   await closeWin(page)
 
   // 6. Сверка итогов
   await openWin(page, 'Отчёт')
   await expect(page.getByText('расхождение')).toHaveCount(0)
-  await expect(page.getByText('сходится')).toHaveCount(6)
+  await expect(page.getByText('сходится', { exact: true })).toHaveCount(6)
   await shot(page, '07-report')
   await closeWin(page)
 
   // 7. Журнал операций с фильтром
   await openWin(page, 'Журнал')
-  await page.getByLabel('Тип операции').selectOption('purchase')
-  await page.getByLabel('Кто провёл').selectOption('auto')
-  await expect(page.locator('.sumbar')).toContainText('Найдено')
+  await radio(page, 'Тип операции', 'Поставка')
+  await radio(page, 'Кто провёл', 'автоматика')
+  await expect(page.locator('.receipt').first()).toContainText('автоматика')
+  await expect(page.locator('.tile').first()).toContainText('Найдено записей')
   await shot(page, '08-operations')
   await closeWin(page)
 
@@ -117,8 +123,8 @@ test('основной сценарий: поставка, продажа, пр�
   await okLevelUp(page)
   g = await game(page)
   expect(g.stage).toBe('chain')
-  await openWin(page, 'Автоматика')
-  await page.locator('.rule-form label', { hasText: 'Где' }).locator('select').selectOption('*')
+  await openWin(page, 'Роботы')
+  await radio(page, 'Где', 'Вся сеть')
   await page.getByRole('button', { name: 'Добавить правило' }).click()
   await closeWin(page)
   await rewind(page, 7)
@@ -142,7 +148,38 @@ test('основной сценарий: поставка, продажа, пр�
   expect(g.adaptation.resets).toBe(1)
 })
 
+test('обучение для новичка', async ({ page }) => {
+  await page.goto('./')
+  const bubble = page.locator('.tut-bubble')
+  await expect(bubble).toContainText('Это ваш ларёк')
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Дальше ▶' }).click()
+  await expect(bubble).toContainText('Откройте склад')
+  await shot(page, '00-tutorial')
+  await page.locator('[data-win="stock"]').click()
+  await expect(bubble).toContainText('Карточка товара')
+  await page.getByRole('button', { name: 'Дальше ▶' }).click()
+  await page.locator('[data-tut="fill"]').click()
+  await expect(bubble).toContainText('Заказать')
+  await page.locator('[data-tut="order"]').click()
+  await expect(bubble).toContainText('Закройте окно')
+  await closeWin(page)
+  await expect(bubble).toContainText('Приехал поставщик')
+  await page.waitForTimeout(1200) // грузовик въезжает на экран
+  const b = (await page.locator('.truck').boundingBox())!
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height * 0.7)
+  await expect(bubble).toContainText('Открываемся')
+  await page.locator('[data-tut="play"]').click()
+  await expect(bubble).toContainText('Первый покупатель')
+  await page.getByRole('button', { name: 'Пропустить обучение' }).click()
+  await expect(bubble).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('stall-to-chain:tutorial'))).toBe('done')
+  await page.reload()
+  await expect(page.locator('.level-name')).toHaveText('Ларёк')
+  await expect(bubble).toHaveCount(0)
+})
+
 test('узкий экран', async ({ page }) => {
+  await skipTutorial(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('./')
   await openWin(page, 'Склад')

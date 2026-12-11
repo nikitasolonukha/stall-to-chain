@@ -1,46 +1,75 @@
 import { STAGE_INFO, STAGE_ORDER, stageRank } from '../engine/catalog'
 import { openStore, openStoreChecks, upgradeChecks, upgradeToShop, type Check } from '../engine/engine'
-import type { GameState } from '../engine/types'
+import type { GameState, StageId } from '../engine/types'
+import { UiIcon, type UiIconName } from '../game/icons'
+import { checkRatio } from '../game/progress'
 import { act } from '../store'
+import { Advisor } from './kit'
+
+const STAGE_ICON: Record<StageId, UiIconName> = { stall: 'store', shop: 'store', chain: 'chain' }
 
 export function GrowthTab({ game, onStoreOpened }: { game: GameState; onStoreOpened: (id: string) => void }) {
-  const up = upgradeChecks(game)
-  const open = openStoreChecks(game)
   const cur = stageRank(game.stage)
+  const goal =
+    game.stage === 'stall'
+      ? { title: 'Перестроить ларёк в магазин', checks: upgradeChecks(game), action: 'Перестроить за 20 000 ₽', run: () => act((g) => upgradeToShop(g)) }
+      : {
+          title: game.stage === 'chain' ? 'Открыть ещё одну точку' : 'Открыть вторую точку и стать сетью',
+          checks: openStoreChecks(game),
+          action: 'Открыть точку за 45 000 ₽',
+          run: () => {
+            const r = act((g) => openStore(g)) as ReturnType<typeof openStore> | undefined
+            if (r?.ok && r.storeId) onStoreOpened(r.storeId)
+          },
+        }
+  const ready = goal.checks.every((c) => c.ok)
 
   return (
     <div className="tab-body">
-      <ol className="stages">
-        {STAGE_ORDER.map((s, i) => (
-          <li key={s} className={i < cur ? 'done' : i === cur ? 'current' : 'next'}>
-            <div className="stage-head">
-              <span className="stage-num">{i + 1}</span>
-              <strong>{STAGE_INFO[s].title}</strong>
-              {i === cur && <span className="tag">сейчас</span>}
-              {game.stageDays[s] && <span className="muted small">с дня {game.stageDays[s]}</span>}
+      <Advisor id="growth" title="Карта развития">
+        Ларёк → магазин → сеть. Каждый уровень даёт больше товаров и покупателей, но и расходы выше. Внизу — что осталось сделать до следующего шага:
+        когда все полосы заполнятся, загорится зелёная кнопка.
+      </Advisor>
+
+      <div className="roadmap">
+        {STAGE_ORDER.map((s, i) => {
+          const state = i < cur ? 'done' : i === cur ? 'current' : 'locked'
+          return (
+            <div key={s} className={`node ${state}`}>
+              <div className="node-badge">
+                <UiIcon name={state === 'locked' ? 'lock' : STAGE_ICON[s]} size={46} />
+                {state === 'done' && (
+                  <span className="node-check">
+                    <UiIcon name="check" size={24} />
+                  </span>
+                )}
+              </div>
+              <b className="node-title">{STAGE_INFO[s].title}</b>
+              <span className="small muted">{state === 'current' ? 'вы здесь' : state === 'done' ? `пройден, с дня ${game.stageDays[s]}` : 'впереди'}</span>
+              <ul className="perks">
+                {STAGE_INFO[s].perks.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
             </div>
-            <ul className="perks">
-              {STAGE_INFO[s].perks.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ul>
-            {s === 'shop' && game.stage === 'stall' && (
-              <Conditions title="Чтобы перестроить ларёк в магазин" checks={up} action="Перестроить за 20 000 ₽" onAction={() => act((g) => upgradeToShop(g))} />
-            )}
-            {s === 'chain' && game.stage !== 'stall' && (
-              <Conditions
-                title={game.stage === 'chain' ? 'Открыть ещё одну точку' : 'Чтобы открыть вторую точку и стать сетью'}
-                checks={open}
-                action="Открыть точку за 45 000 ₽"
-                onAction={() => {
-                  const r = act((g) => openStore(g)) as ReturnType<typeof openStore> | undefined
-                  if (r?.ok && r.storeId) onStoreOpened(r.storeId)
-                }}
-              />
-            )}
-          </li>
-        ))}
-      </ol>
+          )
+        })}
+      </div>
+
+      <section className={`quest ${ready ? 'ready' : ''}`}>
+        <h3 className="sec-title">
+          <UiIcon name="flag" size={26} /> {goal.title}
+        </h3>
+        <div className="quest-list">
+          {goal.checks.map((c) => (
+            <Condition key={c.label} c={c} />
+          ))}
+        </div>
+        <button className="gbtn green big" disabled={!ready} onClick={goal.run}>
+          {goal.action}
+        </button>
+      </section>
+
       <p className="muted small">
         Зачем расти: у ларька маленький склад и мало покупателей, доход упирается в потолок. Магазин даёт больше товаров и поток, но аренда и зарплата
         съедят прибыль, если склад пустует. Сеть даёт скидку поставщика, но каждая новая точка стартует с пустым складом и своим, пока неизвестным, спросом.
@@ -49,26 +78,22 @@ export function GrowthTab({ game, onStoreOpened }: { game: GameState; onStoreOpe
   )
 }
 
-function Conditions({ title, checks, action, onAction }: { title: string; checks: Check[]; action: string; onAction: () => void }) {
-  const ready = checks.every((c) => c.ok)
+function Condition({ c }: { c: Check }) {
+  const pct = Math.round(checkRatio(c) * 100)
   return (
-    <div className="conditions">
-      <div className="small">
-        <b>{title}</b>
+    <div className={`cond ${c.ok ? 'ok' : ''}`}>
+      <UiIcon name={c.ok ? 'check' : 'star'} size={28} />
+      <div className="cond-body">
+        <div className="cond-head">
+          <b>{c.label}</b>
+          <span className="small">
+            {c.current} / нужно {c.target}
+          </span>
+        </div>
+        <span className="cond-bar">
+          <span style={{ width: `${pct}%` }} />
+        </span>
       </div>
-      <ul>
-        {checks.map((c) => (
-          <li key={c.label} className={c.ok ? 'ok' : 'no'}>
-            <span className="mark" aria-hidden>
-              {c.ok ? '✓' : '·'}
-            </span>
-            {c.label}: {c.current} / нужно {c.target}
-          </li>
-        ))}
-      </ul>
-      <button className="btn primary" disabled={!ready} onClick={onAction}>
-        {action}
-      </button>
     </div>
   )
 }

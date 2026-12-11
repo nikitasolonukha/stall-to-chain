@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react'
 import { dailySeries, reconcile, summarize } from '../engine/reports'
 import type { GameState } from '../engine/types'
-import { CATEGORY_LABEL, rub } from './format'
+import { UiIcon } from '../game/icons'
+import { rub } from './format'
+import { Advisor, Chips, Tile } from './kit'
+
+type Range = 'all' | '7' | 'today' | 'custom'
 
 export function ReportTab({ game, rev }: { game: GameState; rev: number }) {
   const [storeId, setStoreId] = useState('all')
-  const [range, setRange] = useState<'all' | '7' | 'today' | 'custom'>('all')
+  const [range, setRange] = useState<Range>('all')
   const [from, setFrom] = useState(1)
   const [to, setTo] = useState(game.day)
 
@@ -23,47 +27,129 @@ export function ReportTab({ game, rev }: { game: GameState; rev: number }) {
     () => game.stores.map((st) => ({ st, s: summarize(game.ops, { ...period, storeId: st.id }) })),
     [rev, period], // eslint-disable-line react-hooks/exhaustive-deps
   )
+  const allChecks = [
+    ...checks,
+    { label: 'Результат за период = движение денег + вывод владельцу', expected: rub(s.netCash + s.withdrawals), actual: rub(s.result), ok: s.netCash + s.withdrawals === s.result },
+  ]
+  const allOk = allChecks.every((c) => c.ok)
+
+  const income = s.revenue
+  const spent = s.purchases + s.opex + s.investments
+  const scale = Math.max(1, income, spent)
 
   return (
     <div className="tab-body">
-      <div className="filters">
-        <select value={range} onChange={(e) => setRange(e.target.value as typeof range)} aria-label="Период">
-          <option value="all">Всё время</option>
-          <option value="7">Последние 7 закрытых дней</option>
-          <option value="today">Сегодня</option>
-          <option value="custom">Свой период</option>
-        </select>
+      <Advisor id="report" title="Сколько заработали">
+        Сверху итог за выбранный период: сколько пришло, сколько ушло и что осталось. Ниже — сверка: игра заново пересчитывает кассу и полки по журналу
+        записей и ставит печать «сходится», если ни одна копейка не потерялась.
+      </Advisor>
+
+      <div className="filter-bar">
+        <Chips
+          label="Период"
+          value={range}
+          onChange={setRange}
+          options={[
+            { value: 'all', label: 'Всё время' },
+            { value: '7', label: '7 дней' },
+            { value: 'today', label: 'Сегодня' },
+            { value: 'custom', label: 'Свой период' },
+          ]}
+        />
         {range === 'custom' && (
           <label className="day-range">
-            дни
-            <input type="number" min={1} value={from} onChange={(e) => setFrom(Number(e.target.value) || 1)} aria-label="С дня" />–
+            дни с
+            <input type="number" min={1} value={from} onChange={(e) => setFrom(Number(e.target.value) || 1)} aria-label="С дня" />
+            по
             <input type="number" min={1} value={to} onChange={(e) => setTo(Number(e.target.value) || 1)} aria-label="По день" />
           </label>
         )}
-        <select value={storeId} onChange={(e) => setStoreId(e.target.value)} aria-label="Магазин">
-          <option value="all">Вся компания</option>
-          {game.stores.map((st) => (
-            <option key={st.id} value={st.id}>
-              {st.name}
-            </option>
-          ))}
-        </select>
-        <span className="muted small">
-          Дни {period.fromDay}–{period.toDay}, операций: {s.opsCount.toLocaleString('ru-RU')}
+        {game.stores.length > 1 && (
+          <Chips label="Магазин" value={storeId} onChange={setStoreId} options={[{ value: 'all', label: 'Вся компания' }, ...game.stores.map((st) => ({ value: st.id, label: st.name }))]} />
+        )}
+        <span className="small muted">
+          дни {period.fromDay}–{period.toDay} · записей {s.opsCount.toLocaleString('ru-RU')}
         </span>
       </div>
 
-      <div className="kpis">
-        <Kpi label="Выручка" value={rub(s.revenue)} hint={`${s.salesCount} продаж, ${s.unitsSold} шт.`} />
-        <Kpi label="Себестоимость проданного" value={rub(s.cogs)} hint="по средней цене закупки" />
-        <Kpi label="Валовая прибыль" value={rub(s.gross)} tone={s.gross >= 0 ? 'pos' : 'neg'} hint={s.revenue ? `маржа ${Math.round((s.gross / s.revenue) * 100)}%` : ''} />
-        <Kpi label="Закупки" value={rub(s.purchases)} hint={`пришло ${s.unitsReceived} шт.`} />
-        <Kpi label="Операционные расходы" value={rub(s.opex)} hint={`аренда ${rub(s.expenses.rent)}, зарплата ${rub(s.expenses.salary)}, доставка ${rub(s.expenses.delivery)}`} />
-        <Kpi label="Вложения в рост" value={rub(s.investments)} hint={`${CATEGORY_LABEL.upgrade.toLowerCase()} ${rub(s.expenses.upgrade)}, точки ${rub(s.expenses.open_store)}`} />
-        <Kpi label="Результат периода" value={rub(s.result)} tone={s.result >= 0 ? 'pos' : 'neg'} hint="выручка − закупки − расходы − вложения" strong />
-        <Kpi label="Забрал владелец" value={rub(s.withdrawals)} hint="не расход бизнеса, учтено отдельно" />
-        <Kpi label="Упущено" value={`${s.unitsMissed} шт.`} tone={s.unitsMissed ? 'neg' : undefined} hint={`${s.missedCount} покупателей ушли ни с чем`} />
+      <div className="scoreboard">
+        <div className={`score-hero ${s.result >= 0 ? 'pos' : 'neg'}`}>
+          <UiIcon name={s.result >= 0 ? 'star' : 'sad'} size={46} />
+          <div>
+            <span>Результат периода</span>
+            <b>
+              {s.result >= 0 ? '+' : ''}
+              {rub(s.result)}
+            </b>
+            <span className="small">выручка − закупки − расходы − вложения</span>
+          </div>
+        </div>
+        <div className="flow">
+          <div className="flow-row">
+            <span className="flow-label">
+              <UiIcon name="up" size={20} /> Пришло
+            </span>
+            <span className="flow-bar">
+              <span className="in" style={{ width: `${(income / scale) * 100}%` }} />
+            </span>
+            <b className="pos">{rub(income)}</b>
+          </div>
+          <div className="flow-row">
+            <span className="flow-label">
+              <UiIcon name="down" size={20} /> Ушло
+            </span>
+            <span className="flow-bar">
+              <span className="buy" style={{ width: `${(s.purchases / scale) * 100}%` }} title={`закупки ${rub(s.purchases)}`} />
+              <span className="opex" style={{ width: `${(s.opex / scale) * 100}%` }} title={`расходы ${rub(s.opex)}`} />
+              <span className="inv" style={{ width: `${(s.investments / scale) * 100}%` }} title={`вложения ${rub(s.investments)}`} />
+            </span>
+            <b className="neg">{rub(spent)}</b>
+          </div>
+          <div className="flow-legend small">
+            <span>
+              <i className="buy" /> закупки
+            </span>
+            <span>
+              <i className="opex" /> аренда, зарплата, доставка
+            </span>
+            <span>
+              <i className="inv" /> вложения в рост
+            </span>
+          </div>
+        </div>
       </div>
+
+      <div className="tiles">
+        <Tile icon={<UiIcon name="bag" size={32} />} label="Выручка" value={rub(s.revenue)} hint={`${s.salesCount} продаж, ${s.unitsSold} шт.`} />
+        <Tile icon={<UiIcon name="truck" size={32} />} label="Закупки" value={rub(s.purchases)} hint={`пришло ${s.unitsReceived} шт.`} />
+        <Tile icon={<UiIcon name="store" size={32} />} label="Операционные расходы" value={rub(s.opex)} hint={`аренда ${rub(s.expenses.rent)}, зарплата ${rub(s.expenses.salary)}, доставка ${rub(s.expenses.delivery)}`} />
+        <Tile icon={<UiIcon name="flag" size={32} />} label="Вложения в рост" value={rub(s.investments)} hint={`ремонт ${rub(s.expenses.upgrade)}, точки ${rub(s.expenses.open_store)}`} />
+        <Tile icon={<UiIcon name="chart" size={32} />} label="Валовая прибыль" value={rub(s.gross)} tone={s.gross >= 0 ? 'pos' : 'neg'} hint={s.revenue ? `себестоимость ${rub(s.cogs)}, маржа ${Math.round((s.gross / s.revenue) * 100)}%` : `себестоимость ${rub(s.cogs)}`} />
+        <Tile icon={<UiIcon name="piggy" size={32} />} label="Забрал владелец" value={rub(s.withdrawals)} hint="не расход бизнеса, учтено отдельно" />
+        <Tile icon={<UiIcon name="sad" size={32} />} label="Упущено" value={`${s.unitsMissed} шт.`} tone={s.unitsMissed ? 'neg' : undefined} hint={`${s.missedCount} покупателей ушли ни с чем`} />
+      </div>
+
+      <Chart series={series} />
+
+      <section>
+        <h3 className="sec-title">
+          Сверка с журналом {allOk ? <span className="pill good">всё сходится</span> : <span className="pill bad">есть расхождения</span>}
+        </h3>
+        <div className="stamps">
+          {allChecks.map((c) => (
+            <div key={c.label} className={`stamp-card ${c.ok ? 'ok' : 'bad'}`}>
+              <UiIcon name={c.ok ? 'check' : 'cross'} size={34} />
+              <div className="stamp-text">
+                <b>{c.label}</b>
+                <span className="small muted">
+                  по журналу {c.expected} · в игре {c.actual}
+                </span>
+              </div>
+              <span className="stamp">{c.ok ? 'сходится' : 'расхождение'}</span>
+            </div>
+          ))}
+        </div>
+      </section>
 
       <details className="explain">
         <summary>Как считается результат</summary>
@@ -78,72 +164,34 @@ export function ReportTab({ game, rev }: { game: GameState; rev: number }) {
         </p>
       </details>
 
-      <Chart series={series} />
-
-      <h3>Сверка с журналом</h3>
-      <div className="table-wrap">
-        <table className="table">
-          <tbody>
-            {checks.map((c) => (
-              <tr key={c.label}>
-                <td>{c.label}</td>
-                <td className="r">{c.expected}</td>
-                <td className="r">{c.actual}</td>
-                <td className={c.ok ? 'pos' : 'neg'}>{c.ok ? 'сходится' : 'расхождение'}</td>
-              </tr>
-            ))}
-            <tr>
-              <td>Результат за период = движение денег + вывод владельцу</td>
-              <td className="r">{rub(s.netCash + s.withdrawals)}</td>
-              <td className="r">{rub(s.result)}</td>
-              <td className={s.netCash + s.withdrawals === s.result ? 'pos' : 'neg'}>{s.netCash + s.withdrawals === s.result ? 'сходится' : 'расхождение'}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
       {game.stores.length > 1 && (
-        <>
-          <h3>Сравнение точек</h3>
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Точка</th>
-                  <th className="r">Выручка</th>
-                  <th className="r">Валовая прибыль</th>
-                  <th className="r">Расходы</th>
-                  <th className="r">Результат</th>
-                  <th className="r">Упущено, шт.</th>
-                </tr>
-              </thead>
-              <tbody>
-                {perStore.map(({ st, s: x }) => (
-                  <tr key={st.id}>
-                    <td>{st.name}</td>
-                    <td className="r">{rub(x.revenue)}</td>
-                    <td className="r">{rub(x.gross)}</td>
-                    <td className="r">{rub(x.opex + x.investments)}</td>
-                    <td className={`r ${x.result >= 0 ? 'pos' : 'neg'}`}>{rub(x.result)}</td>
-                    <td className="r">{x.unitsMissed}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <section>
+          <h3 className="sec-title">Сравнение точек</h3>
+          <div className="podium">
+            {[...perStore]
+              .sort((a, b) => b.s.result - a.s.result)
+              .map(({ st, s: x }, i) => {
+                const max = Math.max(1, ...perStore.map((p) => Math.abs(p.s.revenue)))
+                return (
+                  <div key={st.id} className="podium-row">
+                    <span className={`place p${i + 1}`}>{i + 1}</span>
+                    <span className="podium-name">
+                      <b>{st.name}</b>
+                      <span className="small muted">
+                        выручка {rub(x.revenue)} · валовая {rub(x.gross)} · расходы {rub(x.opex + x.investments)} · упущено {x.unitsMissed} шт.
+                      </span>
+                    </span>
+                    <span className="flow-bar">
+                      <span className="in" style={{ width: `${(x.revenue / max) * 100}%` }} />
+                    </span>
+                    <b className={x.result >= 0 ? 'pos' : 'neg'}>{rub(x.result)}</b>
+                  </div>
+                )
+              })}
           </div>
           <p className="muted small">Открытие новой точки и вывод денег владельцу не привязаны к магазину и видны только в отчёте по всей компании.</p>
-        </>
+        </section>
       )}
-    </div>
-  )
-}
-
-function Kpi({ label, value, hint, tone, strong }: { label: string; value: string; hint?: string; tone?: 'pos' | 'neg'; strong?: boolean }) {
-  return (
-    <div className={`kpi ${strong ? 'strong' : ''}`}>
-      <div className="kpi-label">{label}</div>
-      <div className={`kpi-value ${tone ?? ''}`}>{value}</div>
-      {hint && <div className="kpi-hint">{hint}</div>}
     </div>
   )
 }
@@ -164,10 +212,10 @@ function Chart({ series }: { series: { day: number; revenue: number; result: num
         {series.map((p, i) => (
           <g key={p.day}>
             <title>{`День ${p.day}: выручка ${rub(p.revenue)}, результат ${rub(p.result)}`}</title>
-            <rect x={pad + i * bw + 1} y={y(p.revenue)} width={Math.max(1, bw - 2)} height={Math.max(0, y(0) - y(p.revenue))} fill="#cdbf9f" />
+            <rect x={pad + i * bw + 1} y={y(p.revenue)} width={Math.max(1, bw - 2)} height={Math.max(0, y(0) - y(p.revenue))} rx="2" fill="#f5c430" stroke="#3b2a1a" strokeWidth={bw > 8 ? 1.5 : 0} />
           </g>
         ))}
-        <polyline fill="none" stroke="#2e6b4a" strokeWidth="2" points={series.map((p, i) => `${pad + i * bw + bw / 2},${y(p.result)}`).join(' ')} />
+        <polyline fill="none" stroke="#23773d" strokeWidth="3" strokeLinejoin="round" points={series.map((p, i) => `${pad + i * bw + bw / 2},${y(p.result)}`).join(' ')} />
         <text x={pad} y={14} className="chart-label">
           {rub(max)}
         </text>
@@ -179,7 +227,7 @@ function Chart({ series }: { series: { day: number; revenue: number; result: num
         </text>
       </svg>
       <figcaption>
-        <span className="legend bar" /> выручка за день <span className="legend line" /> результат дня (выручка − закупки − расходы − вложения)
+        <span className="legend bar" /> выручка за день <span className="legend line" /> результат дня
       </figcaption>
     </figure>
   )

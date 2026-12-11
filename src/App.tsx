@@ -4,6 +4,7 @@ import { WEEKDAYS, acceptDelivery, availableCash, endDay, reserved, serveCustome
 import type { Customer, Delivery, GameState, OpSource, StageId } from './engine/types'
 import { UiIcon, type UiIconName } from './game/icons'
 import { daySummary, shortOp, stageProgress, type DaySummary } from './game/progress'
+import { TUTORIAL, Tutorial } from './game/Tutorial'
 import { DAY_END, DAY_START, World, type Leaving } from './game/World'
 import { act, loadGame, newGame, useGame } from './store'
 import { AdaptationTab } from './ui/AdaptationTab'
@@ -16,14 +17,14 @@ import { ReportTab } from './ui/ReportTab'
 import { SimTab } from './ui/SimTab'
 
 type WinId = 'stock' | 'auto' | 'ops' | 'report' | 'adapt' | 'growth' | 'sim'
-const DOCK: { id: WinId; label: string; icon: UiIconName; title: string }[] = [
+const DOCK: { id: WinId; label: string; short?: string; icon: UiIconName; title: string }[] = [
   { id: 'stock', label: 'Склад', icon: 'box', title: 'Склад, закупки и цены' },
-  { id: 'auto', label: 'Автоматика', icon: 'robot', title: 'Правила автозаказа' },
+  { id: 'auto', label: 'Роботы', icon: 'robot', title: 'Роботы: правила автозаказа' },
   { id: 'ops', label: 'Журнал', icon: 'book', title: 'Журнал операций' },
   { id: 'report', label: 'Отчёт', icon: 'chart', title: 'Отчёт и сверка' },
   { id: 'adapt', label: 'Прогноз', icon: 'brain', title: 'Адаптация: прогноз спроса' },
   { id: 'growth', label: 'Развитие', icon: 'flag', title: 'Развитие бизнеса' },
-  { id: 'sim', label: 'Перемотка', icon: 'ff', title: 'Перемотка: много дней сразу' },
+  { id: 'sim', label: 'Перемотка', short: 'Вперёд', icon: 'ff', title: 'Перемотка: много дней сразу' },
 ]
 
 /** Игровых минут за реальную секунду на скорости ×1: день 8:00–22:00 длится 70 секунд */
@@ -32,6 +33,8 @@ const MIN_PER_SEC = 12
 const SERVICE_MIN = { stall: 11, shop: 4.5 }
 /** Через сколько игровых минут помощник сам принимает приехавшую поставку */
 const AUTO_ACCEPT_MIN = 60
+/** Отметка в браузере, что обучение пройдено или пропущено */
+const TUT_KEY = 'stall-to-chain:tutorial'
 
 // Доля покупателей, пришедших к моменту t (0…1) дня: пики в обед и вечером
 const ARRIVAL_CDF = (() => {
@@ -64,6 +67,8 @@ export default function App() {
   const [levelUp, setLevelUp] = useState<StageId | null>(null)
   const [wallet, setWallet] = useState(false)
   const [confirmNew, setConfirmNew] = useState(false)
+  const [tut, setTut] = useState<number | null>(null)
+  const tutChecked = useRef(false)
 
   const clockDay = useRef(0)
   const startLens = useRef<Record<string, number>>({})
@@ -95,6 +100,25 @@ export default function App() {
     }
     prevStage.current = game.stage
   }, [loaded, game.stage, rev])
+
+  // Новичку обучение включается само; кто прошёл или пропустил — больше не видит
+  useEffect(() => {
+    if (!loaded || tutChecked.current) return
+    tutChecked.current = true
+    if (localStorage.getItem(TUT_KEY) !== 'done' && game.day === 1 && game.ops.length === 0) setTut(0)
+  }, [loaded, game])
+  const endTutorial = useCallback(() => {
+    localStorage.setItem(TUT_KEY, 'done')
+    setTut(null)
+  }, [])
+  const nextTut = useCallback(() => setTut((t) => (t === null ? null : t + 1)), [])
+  useEffect(() => {
+    if (tut === null) return
+    if (tut >= TUTORIAL.length) return endTutorial()
+    const step = TUTORIAL[tut]
+    if (step.done?.({ game, win, running })) nextTut()
+  }, [tut, rev, win, running, game, endTutorial, nextTut])
+  const tutStep = tut !== null && tut < TUTORIAL.length ? TUTORIAL[tut] : null
 
   const store = game.stores.find((s) => s.id === storeId) ?? game.stores[0]
   const storeIndex = game.stores.indexOf(store)
@@ -135,7 +159,7 @@ export default function App() {
   }, [])
 
   // Игровой цикл: время, приход покупателей, работа продавца
-  const paused = !running || win !== null || summary !== null || levelUp !== null
+  const paused = !running || win !== null || summary !== null || levelUp !== null || !!tutStep?.pause
   useEffect(() => {
     if (paused || !loaded) return
     const id = setInterval(() => {
@@ -186,7 +210,7 @@ export default function App() {
   else if (!running && !playerSold) coach = { text: 'Нажмите ▶ — начнётся день, придут покупатели.', target: 'play' }
   else if (waiting.length > 0 && !playerSold) coach = { text: 'Нажмите на покупателя, чтобы продать ему корзину. Помощник тоже обслуживает, но медленнее.', target: 'customer' }
   else if (progress.ready) coach = { text: `Можно расти: «${progress.next}». Откройте «Развитие».`, target: 'growth' }
-  else if (game.rules.length === 0 && game.day >= 2) coach = { text: 'Совет: в «Автоматике» настройте автозаказ, чтобы полки не пустели.', target: 'auto' }
+  else if (game.rules.length === 0 && game.day >= 2) coach = { text: 'Совет: в «Роботах» настройте автозаказ, чтобы полки не пустели.', target: 'auto' }
 
   const ticker = game.ops.filter((o) => o.storeId === store.id || o.storeId === null).slice(-4).reverse()
   const storeName = (id: string | null) => (id ? (game.stores.find((s) => s.id === id)?.name ?? id) : 'компания')
@@ -196,7 +220,7 @@ export default function App() {
     <div className={`game ${paused ? 'is-paused' : ''}`}>
       {/* ───── верхний HUD ───── */}
       <header className="hud">
-        <button className={`hud-card level ${progress.ready ? 'ready' : ''}`} onClick={() => setWin('growth')} title="Развитие бизнеса">
+        <button className={`hud-card level ${progress.ready ? 'ready' : ''}`} onClick={() => setWin('growth')} title="Развитие бизнеса" data-tut="level">
           <UiIcon name="store" size={30} />
           <span className="level-text">
             <span className="level-name">{STAGE_INFO[game.stage].title}</span>
@@ -218,7 +242,7 @@ export default function App() {
             </span>
           </div>
           <div className="clock-buttons">
-            <button className={`round ${coach?.target === 'play' ? 'pulse' : ''}`} onClick={() => setRunning(!running)} aria-label={running ? 'Пауза' : 'Играть'} title={running ? 'Пауза' : 'Играть'}>
+            <button className={`round ${coach?.target === 'play' ? 'pulse' : ''}`} data-tut="play" onClick={() => setRunning(!running)} aria-label={running ? 'Пауза' : 'Играть'} title={running ? 'Пауза' : 'Играть'}>
               <UiIcon name={running ? 'pause' : 'play'} size={22} />
             </button>
             {[1, 2, 4].map((s) => (
@@ -226,21 +250,22 @@ export default function App() {
                 ×{s}
               </button>
             ))}
-            <button className="speed end" onClick={finishDay} title="Закрыть день: оставшихся покупателей обслужит помощник">
-              Закрыть день
+            <button className="speed end" data-tut="end-day" onClick={finishDay} title="Закрыть день: оставшихся покупателей обслужит помощник" aria-label="Закрыть день">
+              <UiIcon name="moon" size={18} />
+              <span className="end-text">Закрыть день</span>
             </button>
           </div>
         </div>
 
         <div className="hud-money">
-          <div className={`hud-card money ${game.cash < 0 ? 'neg' : ''}`} title={`Касса бизнеса. Свободно ${rub(availableCash(game))}${res ? `, ${rub(res)} ждут оплаты поставок` : ''}`}>
+          <div data-tut="cash" className={`hud-card money ${game.cash < 0 ? 'neg' : ''}`} title={`Касса бизнеса. Свободно ${rub(availableCash(game))}${res ? `, ${rub(res)} ждут оплаты поставок` : ''}`}>
             <UiIcon name="coin" size={30} />
             <span>
               <span className="money-big">{rub(game.cash)}</span>
               <span className="money-small">{res ? `свободно ${rub(availableCash(game))}` : 'касса бизнеса'}</span>
             </span>
           </div>
-          <button className="hud-card money owner" onClick={() => setWallet(!wallet)} title="Деньги, которые вы забрали себе">
+          <button data-tut="owner" className="hud-card money owner" onClick={() => setWallet(!wallet)} title="Деньги, которые вы забрали себе">
             <UiIcon name="piggy" size={30} />
             <span>
               <span className="money-big">{rub(game.ownerWallet)}</span>
@@ -278,7 +303,7 @@ export default function App() {
           onServe={(c) => serve(store.id, c, 'player')}
           onAccept={(d: Delivery) => act((g) => acceptDelivery(g, d.id, 'player'))}
         />
-        {coach && !win && !summary && !levelUp && (
+        {coach && !win && !summary && !levelUp && !tutStep && (
           <div className="coach" role="status">
             <span className="coach-face" aria-hidden>
               !
@@ -306,18 +331,31 @@ export default function App() {
           const badge = d.id === 'stock' && arrived ? '!' : d.id === 'growth' && progress.ready ? '!' : d.id === 'auto' && game.rules.length ? String(game.rules.length) : null
           const pulse = coach?.target === d.id
           return (
-            <button key={d.id} className={`dock-btn ${pulse ? 'pulse' : ''}`} onClick={() => setWin(d.id)}>
+            <button key={d.id} data-win={d.id} className={`dock-btn ${pulse ? 'pulse' : ''}`} onClick={() => setWin(d.id)}>
               <UiIcon name={d.icon} size={34} />
-              <span>{d.label}</span>
+              {d.short ? (
+                <>
+                  <span className="label-full">{d.label}</span>
+                  <span className="label-short" aria-hidden>
+                    {d.short}
+                  </span>
+                </>
+              ) : (
+                <span>{d.label}</span>
+              )}
               {badge && <span className="badge">{badge}</span>}
             </button>
           )
         })}
         <span className="dock-spacer" />
+        <button className="dock-btn small" data-tut="help" onClick={() => { setWin(null); setTut(0) }} title="Показать обучение ещё раз">
+          <UiIcon name="help" size={26} />
+          <span>Обучение</span>
+        </button>
         {confirmNew ? (
           <span className="dock-confirm">
             Начать заново?
-            <button className="gbtn red small" onClick={() => { newGame(); setStoreId('s1'); setConfirmNew(false); setRunning(false) }}>
+            <button className="gbtn red small" onClick={() => { newGame(); setStoreId('s1'); setConfirmNew(false); setRunning(false); if (localStorage.getItem(TUT_KEY) !== 'done') setTut(0) }}>
               Да
             </button>
             <button className="gbtn small" onClick={() => setConfirmNew(false)}>
@@ -365,6 +403,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {tutStep && !summary && !levelUp && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} />}
 
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
@@ -463,7 +503,7 @@ function DaySummaryModal({ s, onNext, onReport }: { s: DaySummary; onNext: () =>
           {s.missedUnits.length > 0 && (
             <p className="sum-line warn">Не хватило: {s.missedUnits.map((m) => `${m.name} ${m.qty} шт.`).join(', ')}. Закажите больше или настройте автозаказ.</p>
           )}
-          {s.autoOrders > 0 && <p className="sum-line">Автоматика заказала {s.autoUnits} шт. — привезут утром.</p>}
+          {s.autoOrders > 0 && <p className="sum-line">Роботы заказали {s.autoUnits} шт. — привезут утром.</p>}
           {s.forecastMoves.length > 0 && (
             <p className="sum-line">
               Прогноз спроса уточнился: {s.forecastMoves.map((m) => `${m.name} ${m.before.toFixed(1)} → ${m.after.toFixed(1)}`).join(', ')}.

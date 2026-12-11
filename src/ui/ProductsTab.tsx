@@ -17,6 +17,7 @@ import type { GameState, StoreState } from '../engine/types'
 import { act, toast } from '../store'
 import { ProductIcon, UiIcon } from '../game/icons'
 import { num, rub } from './format'
+import { Advisor, Chips, ViewSwitch } from './kit'
 
 type StockFilter = 'all' | 'low' | 'out' | 'transit'
 
@@ -89,6 +90,10 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
 
   return (
     <div className="tab-body">
+      <Advisor id="stock" title="Склад: что лежит на полках">
+        У каждого товара своя карточка: сколько на полке, сколько берут в день и цена. Кнопками «+» заказывайте товар, внизу появится сумма. Нажмите
+        «Заказать у поставщика» — к магазину подъедет грузовик. Платите, когда примете товар. Дороже цена — больше прибыль с штуки, но меньше покупателей.
+      </Advisor>
       {deliveries.length > 0 && (
         <section className="deliveries">
           {deliveries.map((d) => (
@@ -123,31 +128,26 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
         </section>
       )}
 
-      <div className="filters">
-        <input type="search" placeholder="Поиск товара" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Поиск товара" />
-        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Категория">
-          <option value="all">Все категории</option>
-          {categories.map((c) => (
-            <option key={c}>{c}</option>
-          ))}
-        </select>
-        <select value={stockFilter} onChange={(e) => setStockFilter(e.target.value as StockFilter)} aria-label="Остаток">
-          <option value="all">Любой остаток</option>
-          <option value="low">Меньше чем на день</option>
-          <option value="out">Нет в наличии</option>
-          <option value="transit">Есть в пути</option>
-        </select>
-        <button className="gbtn" onClick={fillByForecast} title="Заполнить заказ так, чтобы хватило на 2 дня по прогнозу">
-          Заполнить под прогноз на 2 дня
+      <div className="search-row">
+        <label className="search">
+          <UiIcon name="search" size={22} />
+          <input type="search" placeholder="Поиск товара" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Поиск товара" />
+        </label>
+        <button className="gbtn gold" onClick={fillByForecast} title="Заполнить заказ так, чтобы хватило на 2 дня по прогнозу" data-tut="fill">
+          <UiIcon name="brain" size={22} /> Заполнить под прогноз на 2 дня
         </button>
-        <span className="seg" role="group" aria-label="Вид">
-          <button className={view === 'cards' ? 'on' : ''} onClick={() => setView('cards')}>
-            Карточки
-          </button>
-          <button className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>
-            Таблица
-          </button>
-        </span>
+        <ViewSwitch value={view} onChange={setView} options={[{ value: 'cards', label: 'Карточки' }, { value: 'table', label: 'Таблица' }]} />
+      </div>
+      <div className="filter-bar">
+        <Chips label="Остаток" value={stockFilter} onChange={setStockFilter} options={[
+          { value: 'all', label: 'Все' },
+          { value: 'low', label: 'Кончается' },
+          { value: 'out', label: 'Пусто' },
+          { value: 'transit', label: 'В пути', icon: <UiIcon name="truck" size={18} /> },
+        ]} />
+        {categories.length > 1 && (
+          <Chips label="Категория" value={category} onChange={setCategory} options={[{ value: 'all', label: 'Все категории' }, ...categories.map((c) => ({ value: c, label: c }))]} />
+        )}
       </div>
 
       {view === 'cards' ? (
@@ -305,7 +305,7 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
               Очистить
             </button>
           )}
-          <button className="gbtn green big" disabled={!lines.length} onClick={submit}>
+          <button className="gbtn green big" disabled={!lines.length} onClick={submit} data-tut="order">
             Заказать у поставщика
           </button>
         </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PRODUCT_BY_ID } from '../engine/catalog'
 import { availableProducts, capacity, fmt } from '../engine/engine'
 import type { Customer, Delivery, GameState, StoreState } from '../engine/types'
@@ -73,8 +73,23 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
   const counterX = bx + bw + 30 // где стоит первый покупатель
 
   const narrow = useNarrow()
+  // На телефоне показываем всю улицу от грузовика до очереди, а лишнюю высоту отдаём небу
+  const svgRef = useRef<SVGSVGElement>(null)
+  const [aspect, setAspect] = useState(1)
+  useEffect(() => {
+    const el = svgRef.current
+    if (!narrow || !el) return
+    const ro = new ResizeObserver(([e]) => {
+      if (e.contentRect.height > 0) setAspect(e.contentRect.width / e.contentRect.height)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [narrow])
+  const nW = isShop ? 870 : 770
+  const nH = Math.max(560, nW / aspect)
+  const top = narrow ? 560 - nH : 0
   return (
-    <svg className="world" viewBox={narrow ? "0 -260 760 820" : "0 0 1200 560"} preserveAspectRatio={narrow ? "xMinYMax slice" : "xMidYMax slice"} role="img" aria-label={`${store.name}, ${Math.floor(minute / 60)}:${String(Math.floor(minute % 60)).padStart(2, '0')}. Ждут ${waiting.length} покупателей`}>
+    <svg className="world" ref={svgRef} viewBox={narrow ? `0 ${top} ${nW} ${nH}` : "0 0 1200 560"} preserveAspectRatio={narrow ? "xMinYMax slice" : "xMidYMax slice"} role="img" aria-label={`${store.name}, ${Math.floor(minute / 60)}:${String(Math.floor(minute % 60)).padStart(2, '0')}. Ждут ${waiting.length} покупателей`}>
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={skyTop} />
@@ -87,7 +102,7 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
       </defs>
 
       {/* небо и солнце */}
-      <rect x="0" y={narrow ? -260 : 0} width="1200" height={narrow ? 640 : 380} fill="url(#sky)" />
+      <rect x="0" y={top} width="1200" height={380 - top} fill="url(#sky)" />
       {t < 0.93 ? <circle cx={sunX} cy={sunY} r="34" fill="#ffd54a" opacity="0.95" /> : <circle cx={1040} cy={90} r="26" fill="#f2e3a0" />}
       <g className="clouds">
         <Cloud x={160} y={80} s={1} />
@@ -212,20 +227,20 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
         .slice(-1)
         .map((l) => (
           <g key={`c${l.key}`} className="coin-pop">
-            <circle cx={bx + bw + 20} cy={244} r="13" fill="#f5c430" stroke="#8a5a00" strokeWidth="2.5" />
-            <text x={bx + bw + 40} y={251} className="w-coin">
+            <circle cx={narrow ? bx + bw / 2 + 40 : bx + bw + 20} cy={narrow ? 236 : 244} r="13" fill="#f5c430" stroke="#8a5a00" strokeWidth="2.5" />
+            <text x={narrow ? bx + bw / 2 + 60 : bx + bw + 40} y={narrow ? 243 : 251} className="w-coin">
               +{fmt(l.amount)} ₽
             </text>
           </g>
         ))}
 
       {waiting.length === 0 && leaving.length === 0 && (
-        <text x={counterX + 150} y="430" textAnchor="middle" className="w-road dark">
+        <text x={narrow ? 470 : counterX + 150} y={narrow ? 448 : 430} textAnchor="middle" className="w-road dark">
           {minute >= DAY_END - 30 ? 'магазин закрывается' : 'покупателей пока нет'}
         </text>
       )}
 
-      <rect x="0" y="-260" width="1200" height="820" fill="#1b2550" opacity={dusk} pointerEvents="none" />
+      <rect x="0" y={top} width="1200" height={560 - top} fill="#1b2550" opacity={dusk} pointerEvents="none" />
       {lampsOn && (
         <g pointerEvents="none">
           <circle cx="250" cy="290" r="70" fill="url(#lamp)" />

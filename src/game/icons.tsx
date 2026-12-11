@@ -117,7 +117,7 @@ export function ProductIcon({ id, size = 28 }: { id: string; size?: number }) {
   )
 }
 
-export type UiIconName = 'box' | 'robot' | 'book' | 'chart' | 'brain' | 'flag' | 'ff' | 'play' | 'pause' | 'coin' | 'piggy' | 'close' | 'truck' | 'sun' | 'moon' | 'restart' | 'store'
+export type UiIconName = 'box' | 'robot' | 'book' | 'chart' | 'brain' | 'flag' | 'ff' | 'play' | 'pause' | 'coin' | 'piggy' | 'close' | 'truck' | 'sun' | 'moon' | 'restart' | 'store' | 'help' | 'check' | 'cross' | 'sad' | 'search' | 'lock' | 'star' | 'trash' | 'bag' | 'worker' | 'scales' | 'up' | 'down' | 'chain' | 'hand'
 
 export function UiIcon({ name, size = 26 }: { name: UiIconName; size?: number }) {
   const body = (() => {
@@ -239,11 +239,124 @@ export function UiIcon({ name, size = 26 }: { name: UiIconName; size?: number })
             <rect x="10" y="13" width="4" height="7" fill="#7a4e2d" />
           </>
         )
+      case 'help':
+        return (
+          <>
+            <circle cx="12" cy="12" r="9.5" fill="#f5b700" />
+            <path d="M9.2 9.3 a2.9 2.9 0 1 1 4.3 2.5 c-1 .6 -1.5 1.1 -1.5 2.2" fill="none" strokeWidth="2.2" />
+            <circle cx="12" cy="17.4" r="0.6" fill="#3b2a1a" strokeWidth="1.6" />
+          </>
+        )
+      case 'check':
+        return (
+          <>
+            <circle cx="12" cy="12" r="9.5" fill="#3ca55c" />
+            <path d="M7.5 12.5 l3 3 l6 -6.5" fill="none" stroke="#fff" strokeWidth="2.6" />
+          </>
+        )
+      case 'cross':
+        return (
+          <>
+            <circle cx="12" cy="12" r="9.5" fill="#e2553e" />
+            <path d="M8.5 8.5 l7 7 M15.5 8.5 l-7 7" fill="none" stroke="#fff" strokeWidth="2.6" />
+          </>
+        )
+      case 'sad':
+        return (
+          <>
+            <circle cx="12" cy="12" r="9.5" fill="#f5c430" />
+            <circle cx="9" cy="10" r="0.8" fill="#3b2a1a" />
+            <circle cx="15" cy="10" r="0.8" fill="#3b2a1a" />
+            <path d="M8.5 16.5 q3.5 -3 7 0" fill="none" strokeWidth="1.8" />
+          </>
+        )
+      case 'search':
+        return (
+          <>
+            <circle cx="10.5" cy="10.5" r="6" fill="#cfeefb" />
+            <path d="M15 15 l5.5 5.5" fill="none" strokeWidth="3" />
+          </>
+        )
+      case 'lock':
+        return (
+          <>
+            <path d="M8 11 v-3 a4 4 0 0 1 8 0 v3" fill="none" strokeWidth="2.2" />
+            <rect x="5" y="11" width="14" height="10" rx="2" fill="#c9b48e" />
+            <circle cx="12" cy="16" r="1.3" fill="#3b2a1a" />
+          </>
+        )
+      case 'star':
+        return <path d="M12 2.5 l2.9 6.2 l6.6 .7 l-5 4.5 l1.4 6.6 l-5.9 -3.4 l-5.9 3.4 l1.4 -6.6 l-5 -4.5 l6.6 -.7 z" fill="#f5b700" />
+      case 'trash':
+        return (
+          <>
+            <path d="M4 7 h16" fill="none" strokeWidth="2" />
+            <path d="M9 7 v-2.5 h6 v2.5" fill="none" />
+            <path d="M6 7 l1 13 h10 l1 -13 z" fill="#e9d7b5" />
+            <path d="M10 10.5 v6.5 M14 10.5 v6.5" fill="none" />
+          </>
+        )
+      case 'bag':
+        return (
+          <>
+            <path d="M5 8 h14 l-1.2 13 h-11.6 z" fill="#e7c48b" />
+            <path d="M9 10 v-3 a3 3 0 0 1 6 0 v3" fill="none" strokeWidth="1.8" />
+          </>
+        )
+      case 'worker':
+        return (
+          <>
+            <circle cx="12" cy="8" r="4" fill="#c98b5e" />
+            <path d="M4.5 21 a7.5 7 0 0 1 15 0 z" fill="#3ca55c" />
+            <path d="M8 4.8 a4.4 4 0 0 1 8 0 z" fill="#8a8f98" />
+          </>
+        )
+      case 'scales':
+        return (
+          <>
+            <path d="M12 4 v16 M7 20 h10 M5 7 h14" fill="none" strokeWidth="1.8" />
+            <path d="M2.5 14 l2.5 -7 l2.5 7 a2.5 1.6 0 0 1 -5 0 z" fill="#cfeefb" />
+            <path d="M16.5 14 l2.5 -7 l2.5 7 a2.5 1.6 0 0 1 -5 0 z" fill="#cfeefb" />
+          </>
+        )
+      case 'up':
+        return <path d="M12 3 l8 9 h-5 v9 h-6 v-9 h-5 z" fill="#3ca55c" />
+      case 'down':
+        return <path d="M12 21 l8 -9 h-5 v-9 h-6 v9 h-5 z" fill="#e2553e" />
+      case 'chain':
+        return (
+          <>
+            <path d="M2 10 l1.5 -4 h7 l1.5 4 z" fill="#e2553e" />
+            <rect x="2.8" y="10" width="8.4" height="8" fill="#fff4dc" />
+            <path d="M12 10 l1.5 -4 h7 l1.5 4 z" fill="#3d8bd4" />
+            <rect x="12.8" y="10" width="8.4" height="8" fill="#fff4dc" />
+            <rect x="5.5" y="13" width="3" height="5" fill="#7a4e2d" />
+            <rect x="15.5" y="13" width="3" height="5" fill="#7a4e2d" />
+          </>
+        )
+      case 'hand':
+        return <path d="M9 21 l-4.5 -6.5 a1.6 1.6 0 0 1 2.6 -1.8 l1.9 2.2 v-11 a1.7 1.7 0 0 1 3.4 0 v6 a1.6 1.6 0 0 1 3.2 .3 a1.6 1.6 0 0 1 3.1 .5 a1.6 1.6 0 0 1 3 .7 v4.6 c0 2.5 -1.2 4 -2.5 5 z" fill="#fff4dc" strokeWidth="1.6" />
     }
   })()
   return (
     <svg className="uicon" width={size} height={size} viewBox="0 0 24 24" stroke={S} strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" aria-hidden>
       {body}
+    </svg>
+  )
+}
+
+/** Лицо продавца-советника: тот же человек, что стоит за прилавком */
+export function Mascot({ size = 56 }: { size?: number }) {
+  return (
+    <svg className="mascot" width={size} height={size} viewBox="0 0 48 48" stroke={S} strokeWidth="2" strokeLinejoin="round" aria-hidden>
+      <circle cx="24" cy="24" r="22" fill="#fbe9c4" />
+      <path d="M8 46 a16 13 0 0 1 32 0 z" fill="#3ca55c" />
+      <path d="M17 34 l7 5 l7 -5" fill="#fff4dc" />
+      <circle cx="24" cy="22" r="10" fill="#c98b5e" />
+      <path d="M13.5 19 a10.5 9 0 0 1 21 0 c-3 -3 -7 -4 -10.5 -4 s-7.5 1 -10.5 4 z" fill="#8a8f98" />
+      <circle cx="20.5" cy="22.5" r="1.3" fill="#3b2a1a" stroke="none" />
+      <circle cx="27.5" cy="22.5" r="1.3" fill="#3b2a1a" stroke="none" />
+      <path d="M20 27 q4 3 8 0" fill="none" strokeWidth="1.8" />
     </svg>
   )
 }

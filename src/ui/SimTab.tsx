@@ -4,6 +4,7 @@ import type { GameState } from '../engine/types'
 import { UiIcon } from '../game/icons'
 import { act } from '../store'
 import { rub } from './format'
+import { Advisor } from './kit'
 
 export function SimTab({ game, onDone }: { game: GameState; onDone: () => void }) {
   const [last, setLast] = useState<{ days: number; ops: number; cashBefore: number; cashAfter: number } | null>(null)
@@ -15,10 +16,10 @@ export function SimTab({ game, onDone }: { game: GameState; onDone: () => void }
   }
   return (
     <div className="tab-body">
-      <p className="lead">
-        Перемотка проигрывает целые дни без анимации: покупатели приходят и обслуживаются, аренда списывается, правила автоматики заказывают товар,
-        прогноз спроса учится. Так можно быстро получить большой поток операций и сверить итоги. Ваши цены и правила действуют как обычно.
-      </p>
+      <Advisor id="sim" title="Машина времени">
+        Нажмите на карточку — игра проиграет столько дней сразу, без анимации: покупатели придут, аренда спишется, роботы закажут товар, прогноз
+        научится. Удобно, когда роботы настроены и хочется посмотреть, что будет через месяц.
+      </Advisor>
       <div className="sim-grid">
         {[1, 7, 30, 90, MAX_SIM_DAYS].map((d) => (
           <button key={d} className="sim-card" onClick={() => run(d)}>
