@@ -1,0 +1,129 @@
+"""Выгрузка истории работы с Claude Code в читаемый Markdown.
+
+Использование:
+    python -X utf8 scripts/export-ai-history.py <session.jsonl> docs/ai-history.md
+
+Журнал сессии Claude Code лежит в ~/.claude/projects/<папка>/<id сессии>.jsonl.
+Скрипт берёт сообщения пользователя, текст ответов и вызовы инструментов с кратким
+результатом. Служебные вставки (<system-reminder>: личные настройки, память) и
+рассуждения модели не выгружаются. Личные данные заменяются плейсхолдерами:
+список замен задаётся переменной окружения SCRUB как "старое=>новое;старое=>новое".
+"""
+
+import json
+import os
+import re
+import sys
+
+MAX_RESULT = 1200
+MAX_INPUT = 900
+
+src, dst = sys.argv[1], sys.argv[2]
+
+SCRUB = [tuple(pair.split('=>', 1)) for pair in os.environ.get('SCRUB', '').split(';') if '=>' in pair]
+# HIDE: подстроки через ';' — результат, где они встречаются, скрывается целиком
+HIDE = [h for h in os.environ.get('HIDE', '').split(';') if h]
+EMAIL = re.compile(r'[\w.+-]+@[\w-]+\.[\w.]+')
+REMINDER = re.compile(r'<system-reminder[^>]*>.*?</system-reminder[^>]*>', re.S)
+
+
+def scrub(text: str) -> str:
+    text = REMINDER.sub('', text)
+    # Листинги личных папок не нужны для понимания работы — скрываем целиком
+    if 'LastWriteTime' in text or any(h and h in text for h in HIDE):
+        return '[список файлов личной папки скрыт]'
+    for old, new in SCRUB:
+        text = text.replace(old, new)
+    text = EMAIL.sub('<email>', text)
+    return text
+
+
+def clip(text: str, limit: int) -> str:
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f'\n… (обрезано, всего {len(text)} символов)'
+
+
+def fence(text: str, lang: str = '') -> str:
+    return f'```{lang}\n{text.replace("```", "ˋˋˋ")}\n```'
+
+
+def tool_input(name: str, inp: dict) -> str:
+    if name in ('Write',):
+        body = inp.get('content', '')
+        return f'**Write** `{inp.get("file_path")}` ({len(body.splitlines())} строк)\n\n' + fence(clip(body, MAX_INPUT))
+    if name == 'Edit':
+        return f'**Edit** `{inp.get("file_path")}`\n\n' + fence(clip(f'- {inp.get("old_string", "")}\n+ {inp.get("new_string", "")}', MAX_INPUT), 'diff')
+    if name in ('Bash', 'PowerShell'):
+        desc = inp.get('description', '')
+        return f'**{name}** — {desc}\n\n' + fence(clip(inp.get('command', ''), MAX_INPUT), 'bash')
+    if name == 'Read':
+        return f'**Read** `{inp.get("file_path")}`'
+    if name == 'Agent':
+        return f'**Agent** ({inp.get("subagent_type", "general")}) — {inp.get("description")}\n\n' + fence(clip(inp.get('prompt', ''), MAX_INPUT))
+    if name == 'AskUserQuestion':
+        qs = inp.get('questions', [])
+        lines = []
+        for q in qs:
+            lines.append(f'> {q.get("question")}')
+            for o in q.get('options', []):
+                lines.append(f'> - **{o.get("label")}** — {o.get("description")}')
+        return '**Вопрос пользователю**\n\n' + '\n'.join(lines)
+    short = json.dumps(inp, ensure_ascii=False)
+    return f'**{name}**\n\n' + fence(clip(short, MAX_INPUT), 'json')
+
+
+def result_text(content) -> str:
+    if isinstance(content, str):
+        return content
+    parts = []
+    for c in content or []:
+        if c.get('type') == 'text':
+            parts.append(c.get('text', ''))
+        elif c.get('type') == 'image':
+            parts.append('[изображение: скриншот, который инструмент посмотрел]')
+    return '\n'.join(parts)
+
+
+out = ['# История работы с AI', '',
+       'Claude Code, модель Claude Opus 5.5, один диалог. Порядок исходный. '
+       'Служебные вставки и рассуждения модели не выгружены, длинные файлы и выводы обрезаны, '
+       'личные данные заменены плейсхолдерами. Субагент test-runner (прогон тестов) показан вызовом и итогом.', '']
+names = {}
+for line in open(src, encoding='utf8'):
+    d = json.loads(line)
+    t = d.get('type')
+    msg = d.get('message') or {}
+    content = msg.get('content')
+    if t == 'user':
+        if isinstance(content, str):
+            text = scrub(content).strip()
+            if text:
+                out += ['---', '', '## Пользователь', '', text, '']
+            continue
+        for c in content or []:
+            if c.get('type') == 'text':
+                text = scrub(c.get('text', '')).strip()
+                if text and not text.startswith('['):
+                    out += ['---', '', '## Пользователь', '', text, '']
+            elif c.get('type') == 'tool_result':
+                res = scrub(result_text(c.get('content')))
+                name = names.get(c.get('tool_use_id'), '')
+                if name in ('Write', 'Edit') and not c.get('is_error'):
+                    continue
+                label = 'Ошибка' if c.get('is_error') else 'Результат'
+                if res.strip():
+                    out += [f'<details><summary>{label}</summary>', '', fence(clip(res, MAX_RESULT)), '', '</details>', '']
+    elif t == 'assistant':
+        for c in content or []:
+            if c.get('type') == 'text':
+                text = scrub(c.get('text', '')).strip()
+                if text:
+                    out += ['### Claude', '', text, '']
+            elif c.get('type') == 'tool_use':
+                names[c.get('id')] = c.get('name')
+                out += [scrub(tool_input(c.get('name'), c.get('input') or {})), '']
+
+open(dst, 'w', encoding='utf8').write('\n'.join(out))
+print(f'{dst}: {len(out)} строк')

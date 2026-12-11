@@ -1,0 +1,718 @@
+// Игровой движок. Все функции меняют переданное состояние на месте и возвращают
+// результат действия. Интерфейс вызывает их через store (см. src/store.ts),
+// тесты — напрямую. Внутри нет обращений к DOM, времени или Math.random.
+
+import {
+  CHAIN_DISCOUNT,
+  KIND_CONFIG,
+  OPEN_STORE,
+  PRODUCTS,
+  PRODUCT_BY_ID,
+  RULE_LIMIT,
+  START_CASH,
+  STORE_NAMES,
+  UPGRADE_SHOP,
+  isUnlocked,
+} from './catalog'
+import { nextRandom, poisson, randInt } from './rng'
+import type {
+  ActionResult,
+  BasketItem,
+  Customer,
+  Delivery,
+  ExpenseCategory,
+  ForecastCell,
+  GameMessage,
+  GameState,
+  OpLine,
+  OpSource,
+  OpType,
+  Operation,
+  Product,
+  ProductId,
+  Rule,
+  StoreKind,
+  StoreState,
+} from './types'
+
+export const MAX_SIM_DAYS = 120
+const HISTORY_CAP = 3000
+const AUTOLOG_CAP = 3000
+const MESSAGES_CAP = 200
+export const ALPHA_MIN = 0.05
+export const ALPHA_MAX = 0.8
+export const DEFAULT_ALPHA = 0.3
+/** Прогноз не может уйти дальше этих долей от справочной оценки */
+export const FORECAST_MIN_RATIO = 0.2
+export const FORECAST_MAX_RATIO = 5
+
+// ───────────────────────── создание игры ─────────────────────────
+
+export function createGame(seed = 20261211): GameState {
+  const state: GameState = {
+    schema: 1,
+    seed,
+    rng: seed,
+    day: 0,
+    stage: 'stall',
+    initialCash: START_CASH,
+    cash: START_CASH,
+    ownerWallet: 0,
+    stores: [],
+    deliveries: [],
+    ops: [],
+    rules: [],
+    autoLog: [],
+    adaptation: { alpha: DEFAULT_ALPHA, forecast: {}, history: [], resets: 0, lastResetDay: null },
+    messages: [],
+    nextId: 1,
+    stageDays: { stall: 1 },
+    totals: { revenue: 0, cogs: 0 },
+  }
+  addStore(state, 'Ларёк у остановки', 'stall')
+  beginDay(state)
+  pushMessage(state, 'info', 'Ларёк открыт. Склад пуст: закажите товар во вкладке «Товары», примите поставку и обслужите покупателей.')
+  return state
+}
+
+function newId(state: GameState): number {
+  return state.nextId++
+}
+
+function addStore(state: GameState, name: string, kind: StoreKind): StoreState {
+  const id = `s${state.stores.length + 1}`
+  const store: StoreState = {
+    id,
+    name,
+    kind,
+    openedDay: Math.max(1, state.day),
+    stock: {},
+    avgCost: {},
+    prices: {},
+    location: {},
+    queue: [],
+    todayRequested: {},
+    todaySold: {},
+  }
+  state.adaptation.forecast[id] = {}
+  for (const p of PRODUCTS) {
+    store.stock[p.id] = 0
+    store.avgCost[p.id] = p.buyPrice
+    store.prices[p.id] = p.basePrice
+    // Скрытый множитель места: от 0,6 до 1,6. Игрок его не знает.
+    store.location[p.id] = Math.round((0.6 + nextRandom(state)) * 100) / 100
+    const initial = initialForecast(p, kind)
+    state.adaptation.forecast[id][p.id] = { value: initial, initial, samples: 0, lastObserved: null, lastDay: null }
+  }
+  state.stores.push(store)
+  return store
+}
+
+export function initialForecast(p: Product, kind: StoreKind): number {
+  return round2(p.baseDemand * KIND_CONFIG[kind].demandMult)
+}
+
+// ───────────────────────── вспомогательные ─────────────────────────
+
+export function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
+export function getStore(state: GameState, storeId: string): StoreState {
+  const s = state.stores.find((x) => x.id === storeId)
+  if (!s) throw new Error(`Нет магазина ${storeId}`)
+  return s
+}
+
+export function availableProducts(state: GameState): Product[] {
+  return PRODUCTS.filter((p) => isUnlocked(p, state.stage))
+}
+
+export function reserved(state: GameState): number {
+  let sum = 0
+  for (const d of state.deliveries) sum += d.cost + d.fee
+  return sum
+}
+
+/** Деньги, которыми можно распоряжаться: касса минус оплата уже заказанных поставок */
+export function availableCash(state: GameState): number {
+  return state.cash - reserved(state)
+}
+
+export function inTransit(state: GameState, storeId: string, productId: ProductId): number {
+  let q = 0
+  for (const d of state.deliveries) {
+    if (d.storeId !== storeId) continue
+    for (const l of d.lines) if (l.productId === productId) q += l.qty
+  }
+  return q
+}
+
+export function capacity(store: StoreState): number {
+  return KIND_CONFIG[store.kind].capacity
+}
+
+export function unitCost(state: GameState, productId: ProductId): number {
+  const p = PRODUCT_BY_ID[productId]
+  const disc = state.stage === 'chain' ? CHAIN_DISCOUNT : 0
+  return Math.round(p.buyPrice * (1 - disc))
+}
+
+export function forecastOf(state: GameState, storeId: string, productId: ProductId): ForecastCell {
+  return state.adaptation.forecast[storeId][productId]
+}
+
+export function pushMessage(state: GameState, kind: GameMessage['kind'], text: string): void {
+  state.messages.push({ id: newId(state), day: state.day, kind, text })
+  if (state.messages.length > MESSAGES_CAP) state.messages.splice(0, state.messages.length - MESSAGES_CAP)
+}
+
+function recordOp(
+  state: GameState,
+  op: Omit<Operation, 'id' | 'day' | 'cashAfter'>,
+): Operation {
+  state.cash += op.amount
+  const full: Operation = { ...op, id: newId(state), day: state.day, cashAfter: state.cash }
+  state.ops.push(full)
+  return full
+}
+
+export function weekdayIndex(day: number): number {
+  return (day - 1) % 7 // 0 = понедельник
+}
+
+export const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+
+/** Скрытый «настоящий» спрос, шт. в день. Используется только симуляцией покупателей. */
+export function trueDemand(store: StoreState, p: Product, day: number): number {
+  const kind = KIND_CONFIG[store.kind]
+  let trend = 1
+  if (p.id === 'energy') trend = Math.min(2.5, 1 + 0.02 * day) // набирает популярность
+  if (p.id === 'gum') trend = Math.max(0.6, 1 - 0.01 * day) // выходит из моды
+  const wd = weekdayIndex(day)
+  const weekday = wd >= 5 ? 1.25 : 0.95
+  const price = store.prices[p.id]
+  const priceFactor = Math.pow(p.basePrice / price, p.elasticity)
+  return p.baseDemand * kind.demandMult * store.location[p.id] * trend * weekday * priceFactor
+}
+
+// ───────────────────────── день ─────────────────────────
+
+function generateQueue(state: GameState, store: StoreState): Customer[] {
+  const picks: ProductId[] = []
+  for (const p of availableProducts(state)) {
+    const units = poisson(state, trueDemand(store, p, state.day))
+    for (let i = 0; i < units; i++) picks.push(p.id)
+  }
+  // перемешиваем (Фишер — Йетс)
+  for (let i = picks.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRandom(state) * (i + 1))
+    ;[picks[i], picks[j]] = [picks[j], picks[i]]
+  }
+  const queue: Customer[] = []
+  let i = 0
+  while (i < picks.length) {
+    const size = [1, 1, 2, 2, 3][randInt(state, 0, 4)]
+    const items: BasketItem[] = []
+    for (let k = 0; k < size && i < picks.length; k++, i++) {
+      const ex = items.find((it) => it.productId === picks[i])
+      if (ex) ex.qty++
+      else items.push({ productId: picks[i], qty: 1 })
+    }
+    queue.push({ id: newId(state), items, look: randInt(state, 0, 7) })
+  }
+  return queue
+}
+
+export function beginDay(state: GameState): void {
+  state.day++
+  for (const d of state.deliveries) {
+    if (d.status === 'in_transit' && d.arriveDay <= state.day) d.status = 'arrived'
+  }
+  // Поставки, заказанные автоматикой, принимаются автоматически утром
+  for (const d of [...state.deliveries]) {
+    if (d.status === 'arrived' && d.source === 'auto') acceptDelivery(state, d.id, 'auto')
+  }
+  for (const store of state.stores) {
+    store.todayRequested = {}
+    store.todaySold = {}
+    store.queue = generateQueue(state, store)
+  }
+}
+
+/** Закрыть день: принять оставшиеся поставки, обслужить очередь, списать расходы, обновить прогноз, запустить правила. */
+export function endDay(state: GameState, source: OpSource = 'sim'): void {
+  for (const d of [...state.deliveries]) {
+    if (d.status === 'arrived') acceptDelivery(state, d.id, source)
+  }
+  for (const store of state.stores) {
+    while (store.queue.length) serveCustomer(state, store.id, undefined, source)
+  }
+  for (const store of state.stores) {
+    const k = KIND_CONFIG[store.kind]
+    if (k.rent) expense(state, store.id, 'rent', k.rent, `Аренда, день ${state.day}`)
+    if (k.salary) expense(state, store.id, 'salary', k.salary, `Зарплата продавца, день ${state.day}`)
+  }
+  if (state.cash < 0) {
+    pushMessage(state, 'bad', `Касса ушла в минус (${fmt(state.cash)} ₽): аренда и зарплата списываются всегда. Пока касса отрицательная, новые заказы не проходят.`)
+  }
+  updateForecasts(state)
+  runAutomation(state)
+  notifyGrowth(state)
+  beginDay(state)
+}
+
+/** Один раз сообщить, что открылся следующий этап развития */
+function notifyGrowth(state: GameState): void {
+  const say = (text: string) => {
+    if (state.messages.some((m) => m.text === text)) return
+    pushMessage(state, 'good', text)
+  }
+  if (state.stage === 'stall' && upgradeChecks(state).every((c) => c.ok)) say('Условия выполнены: ларёк можно перестроить в магазин (вкладка «Развитие»).')
+  if (state.stage === 'shop' && openStoreChecks(state).every((c) => c.ok)) say('Условия выполнены: можно открыть вторую точку и стать сетью (вкладка «Развитие»).')
+}
+
+export function simulateDays(state: GameState, days: number): ActionResult {
+  const n = Math.floor(days)
+  if (!(n >= 1 && n <= MAX_SIM_DAYS)) return { ok: false, error: `Можно симулировать от 1 до ${MAX_SIM_DAYS} дней` }
+  const opsBefore = state.ops.length
+  const from = state.day
+  for (let i = 0; i < n; i++) endDay(state, 'sim')
+  const created = state.ops.length - opsBefore
+  pushMessage(state, 'info', `Симуляция: дни ${from}–${state.day - 1}, создано ${created} операций.`)
+  return { ok: true, message: `Прошло ${n} дн., создано ${created} операций` }
+}
+
+function expense(state: GameState, storeId: string | null, category: ExpenseCategory, sum: number, note: string, extra: Partial<Operation> = {}): Operation {
+  return recordOp(state, { type: 'expense', storeId, source: 'system', lines: [], amount: -sum, category, note, ...extra })
+}
+
+// ───────────────────────── продажи ─────────────────────────
+
+export function serveCustomer(state: GameState, storeId: string, customerId: number | undefined, source: OpSource): ActionResult {
+  const store = getStore(state, storeId)
+  const idx = customerId === undefined ? 0 : store.queue.findIndex((c) => c.id === customerId)
+  if (idx < 0 || !store.queue[idx]) return { ok: false, error: 'В очереди никого нет' }
+  const [customer] = store.queue.splice(idx, 1)
+  const lines: OpLine[] = []
+  const missed: BasketItem[] = []
+  let revenue = 0
+  for (const item of customer.items) {
+    store.todayRequested[item.productId] = (store.todayRequested[item.productId] ?? 0) + item.qty
+    const have = store.stock[item.productId]
+    const sold = Math.min(have, item.qty)
+    if (sold > 0) {
+      store.stock[item.productId] = have - sold
+      store.todaySold[item.productId] = (store.todaySold[item.productId] ?? 0) + sold
+      const price = store.prices[item.productId]
+      const cost = store.avgCost[item.productId]
+      revenue += sold * price
+      state.totals.revenue += sold * price
+      state.totals.cogs += sold * cost
+      lines.push({ productId: item.productId, qty: -sold, unitPrice: price, unitCost: cost, stockAfter: store.stock[item.productId] })
+    }
+    if (sold < item.qty) missed.push({ productId: item.productId, qty: item.qty - sold })
+  }
+  const type: OpType = lines.length ? 'sale' : 'missed'
+  recordOp(state, {
+    type,
+    storeId,
+    source,
+    lines,
+    amount: revenue,
+    missed: missed.length ? missed : undefined,
+    note: type === 'missed' ? 'Покупатель ушёл без покупки: товара нет' : missed.length ? 'Часть корзины не нашлась на полке' : undefined,
+  })
+  if (type === 'missed') return { ok: true, message: 'Нужного товара нет — покупатель ушёл' }
+  return { ok: true, message: `Продажа на ${fmt(revenue)} ₽${missed.length ? ', части товара не было' : ''}` }
+}
+
+// ───────────────────────── закупки ─────────────────────────
+
+export interface OrderOptions {
+  source: OpSource
+  ruleIds?: string[]
+  /** День прибытия; по умолчанию — сегодня (поставщик приезжает в тот же день) */
+  arriveDay?: number
+}
+
+export function placeOrder(state: GameState, storeId: string, lines: BasketItem[], opts: OrderOptions): ActionResult & { deliveryId?: number } {
+  const store = getStore(state, storeId)
+  const clean = lines.filter((l) => l.qty > 0)
+  if (!clean.length) return { ok: false, error: 'Укажите количество больше нуля' }
+  for (const l of clean) {
+    if (!Number.isInteger(l.qty)) return { ok: false, error: 'Количество должно быть целым' }
+    const p = PRODUCT_BY_ID[l.productId]
+    if (!p || !isUnlocked(p, state.stage)) return { ok: false, error: `Товар недоступен на этом этапе` }
+    const room = capacity(store) - store.stock[l.productId] - inTransit(state, storeId, l.productId)
+    if (l.qty > room) return { ok: false, error: `${p.name}: на складе место ещё для ${Math.max(0, room)} шт. (вместимость ${capacity(store)}, с учётом товара в пути)` }
+  }
+  const dlines = clean.map((l) => ({ productId: l.productId, qty: l.qty, unitCost: unitCost(state, l.productId) }))
+  const cost = dlines.reduce((s, l) => s + l.qty * l.unitCost, 0)
+  const fee = KIND_CONFIG[store.kind].deliveryFee
+  const avail = availableCash(state)
+  if (cost + fee > avail) {
+    return {
+      ok: false,
+      error: `Не хватает денег: заказ ${fmt(cost)} ₽ + доставка ${fmt(fee)} ₽, свободно ${fmt(avail)} ₽ (касса ${fmt(state.cash)} ₽ минус уже заказанные поставки ${fmt(reserved(state))} ₽). Заказ не создан.`,
+    }
+  }
+  const arriveDay = opts.arriveDay ?? state.day
+  const d: Delivery = {
+    id: newId(state),
+    storeId,
+    createdDay: state.day,
+    arriveDay,
+    lines: dlines,
+    cost,
+    fee,
+    source: opts.source,
+    ruleIds: opts.ruleIds ?? [],
+    status: arriveDay <= state.day ? 'arrived' : 'in_transit',
+  }
+  state.deliveries.push(d)
+  return { ok: true, deliveryId: d.id, message: d.status === 'arrived' ? `Поставщик приехал: ${fmt(cost + fee)} ₽ к оплате при приёмке` : `Поставка придёт в день ${arriveDay}` }
+}
+
+export function acceptDelivery(state: GameState, deliveryId: number, source: OpSource): ActionResult {
+  const idx = state.deliveries.findIndex((d) => d.id === deliveryId)
+  if (idx < 0) return { ok: false, error: 'Поставка не найдена' }
+  const d = state.deliveries[idx]
+  if (d.status !== 'arrived') return { ok: false, error: `Поставка ещё в пути, прибудет в день ${d.arriveDay}` }
+  state.deliveries.splice(idx, 1)
+  const store = getStore(state, d.storeId)
+  if (state.cash < d.fee) {
+    pushMessage(state, 'bad', `Поставка №${d.id} возвращена поставщику: в кассе ${fmt(state.cash)} ₽, не хватает даже на доставку.`)
+    return { ok: false, error: 'Не хватает денег на приёмку — поставка возвращена' }
+  }
+  // Касса могла уменьшиться после заказа (аренда, зарплата). Тогда принимаем столько, сколько можем оплатить.
+  let budget = state.cash - d.fee
+  const lines: OpLine[] = []
+  let cost = 0
+  const notes: string[] = []
+  for (const l of d.lines) {
+    let qty = l.qty
+    const room = capacity(store) - store.stock[l.productId]
+    if (qty > room) {
+      notes.push(`${PRODUCT_BY_ID[l.productId].name}: не влезло ${qty - room} шт.`)
+      qty = Math.max(0, room)
+    }
+    const affordable = Math.floor(budget / l.unitCost)
+    if (qty > affordable) {
+      notes.push(`${PRODUCT_BY_ID[l.productId].name}: не хватило денег на ${qty - affordable} шт.`)
+      qty = affordable
+    }
+    if (qty <= 0) continue
+    const before = store.stock[l.productId]
+    store.avgCost[l.productId] = round2((before * store.avgCost[l.productId] + qty * l.unitCost) / (before + qty))
+    store.stock[l.productId] = before + qty
+    budget -= qty * l.unitCost
+    cost += qty * l.unitCost
+    lines.push({ productId: l.productId, qty, unitPrice: l.unitCost, stockAfter: store.stock[l.productId] })
+  }
+  if (!lines.length) {
+    pushMessage(state, 'warn', `Поставка №${d.id} не принята: ${notes.join('; ')}`)
+    return { ok: false, error: `Ничего не принято: ${notes.join('; ')}` }
+  }
+  recordOp(state, {
+    type: 'purchase',
+    storeId: d.storeId,
+    source,
+    lines,
+    amount: -cost,
+    deliveryId: d.id,
+    ruleIds: d.ruleIds.length ? d.ruleIds : undefined,
+    note: notes.length ? `Принято частично: ${notes.join('; ')}` : d.source === 'auto' ? 'Заказ по правилу автоматизации' : undefined,
+  })
+  expense(state, d.storeId, 'delivery', d.fee, `Доставка поставки №${d.id}`, { deliveryId: d.id, source })
+  if (notes.length) pushMessage(state, 'warn', `Поставка №${d.id} принята частично: ${notes.join('; ')}`)
+  return { ok: true, message: `Принято ${lines.reduce((s, l) => s + l.qty, 0)} шт. на ${fmt(cost)} ₽ + доставка ${fmt(d.fee)} ₽` }
+}
+
+export function cancelDelivery(state: GameState, deliveryId: number): ActionResult {
+  const idx = state.deliveries.findIndex((d) => d.id === deliveryId)
+  if (idx < 0) return { ok: false, error: 'Поставка не найдена' }
+  state.deliveries.splice(idx, 1)
+  return { ok: true, message: 'Заказ отменён, деньги больше не зарезервированы' }
+}
+
+// ───────────────────────── деньги владельца, цены ─────────────────────────
+
+export function withdraw(state: GameState, amount: number): ActionResult {
+  const a = Math.floor(amount)
+  if (!(a > 0)) return { ok: false, error: 'Сумма должна быть больше нуля' }
+  const avail = availableCash(state)
+  if (a > avail) return { ok: false, error: `Можно забрать не больше ${fmt(Math.max(0, avail))} ₽: остальное нужно на оплату заказанных поставок` }
+  state.ownerWallet += a
+  recordOp(state, { type: 'withdrawal', storeId: null, source: 'player', lines: [], amount: -a, ownerDelta: a, note: 'Владелец забрал деньги себе' })
+  return { ok: true, message: `${fmt(a)} ₽ переведено владельцу` }
+}
+
+export function priceBounds(productId: ProductId): [number, number] {
+  const p = PRODUCT_BY_ID[productId]
+  return [Math.ceil(p.basePrice * 0.5), Math.floor(p.basePrice * 2)]
+}
+
+export function setPrice(state: GameState, storeId: string, productId: ProductId, price: number): ActionResult {
+  const [lo, hi] = priceBounds(productId)
+  if (!Number.isFinite(price)) return { ok: false, error: 'Введите число' }
+  const v = Math.round(price)
+  if (v < lo || v > hi) return { ok: false, error: `Цена от ${lo} до ${hi} ₽` }
+  getStore(state, storeId).prices[productId] = v
+  return { ok: true, message: `Новая цена ${v} ₽ — повлияет на спрос со следующего дня` }
+}
+
+// ───────────────────────── развитие ─────────────────────────
+
+export interface Check {
+  label: string
+  ok: boolean
+  current: string
+  target: string
+}
+
+export function upgradeChecks(state: GameState): Check[] {
+  return [
+    { label: 'Выручка за всё время', ok: state.totals.revenue >= UPGRADE_SHOP.minRevenue, current: `${fmt(state.totals.revenue)} ₽`, target: `${fmt(UPGRADE_SHOP.minRevenue)} ₽` },
+    { label: 'Дней работы', ok: state.day >= UPGRADE_SHOP.minDay, current: String(state.day), target: String(UPGRADE_SHOP.minDay) },
+    { label: 'Свободные деньги на ремонт', ok: availableCash(state) >= UPGRADE_SHOP.cost, current: `${fmt(availableCash(state))} ₽`, target: `${fmt(UPGRADE_SHOP.cost)} ₽` },
+  ]
+}
+
+export function upgradeToShop(state: GameState): ActionResult {
+  if (state.stage !== 'stall') return { ok: false, error: 'Ларёк уже стал магазином' }
+  const failed = upgradeChecks(state).filter((c) => !c.ok)
+  if (failed.length) return { ok: false, error: `Не выполнено: ${failed.map((c) => c.label.toLowerCase()).join(', ')}` }
+  const store = state.stores[0]
+  recordOp(state, { type: 'investment', storeId: store.id, source: 'player', lines: [], amount: -UPGRADE_SHOP.cost, category: 'upgrade', note: 'Ремонт и расширение: ларёк → магазин' })
+  rescaleForecast(state, store, 'shop')
+  store.kind = 'shop'
+  store.name = 'Магазин у остановки'
+  state.stage = 'shop'
+  state.stageDays.shop = state.day
+  pushMessage(state, 'good', 'Ларёк стал магазином: больше товаров, покупателей и места на складе. Новые товары нужно заказать.')
+  return { ok: true, message: 'Теперь у вас магазин' }
+}
+
+function rescaleForecast(state: GameState, store: StoreState, kind: StoreKind): void {
+  const ratio = KIND_CONFIG[kind].demandMult / KIND_CONFIG[store.kind].demandMult
+  for (const p of PRODUCTS) {
+    const c = state.adaptation.forecast[store.id][p.id]
+    c.initial = initialForecast(p, kind)
+    c.value = round2(c.value * ratio)
+  }
+}
+
+export function grossProfit(state: GameState): number {
+  return Math.round(state.totals.revenue - state.totals.cogs)
+}
+
+export function openStoreChecks(state: GameState): Check[] {
+  const shopDays = state.stageDays.shop ? state.day - state.stageDays.shop : 0
+  return [
+    { label: 'Есть магазин', ok: state.stage !== 'stall', current: state.stage === 'stall' ? 'ларёк' : 'да', target: 'магазин' },
+    { label: 'Дней после открытия магазина', ok: shopDays >= OPEN_STORE.minShopDays, current: String(shopDays), target: String(OPEN_STORE.minShopDays) },
+    { label: 'Валовая прибыль за всё время', ok: grossProfit(state) >= OPEN_STORE.minGrossProfit, current: `${fmt(grossProfit(state))} ₽`, target: `${fmt(OPEN_STORE.minGrossProfit)} ₽` },
+    { label: 'Свободные деньги на открытие', ok: availableCash(state) >= OPEN_STORE.cost, current: `${fmt(availableCash(state))} ₽`, target: `${fmt(OPEN_STORE.cost)} ₽` },
+    { label: 'Точек в сети', ok: state.stores.length < OPEN_STORE.maxStores, current: String(state.stores.length), target: `до ${OPEN_STORE.maxStores}` },
+  ]
+}
+
+export function openStore(state: GameState): ActionResult & { storeId?: string } {
+  const failed = openStoreChecks(state).filter((c) => !c.ok)
+  if (failed.length) return { ok: false, error: `Не выполнено: ${failed.map((c) => c.label.toLowerCase()).join(', ')}` }
+  const name = `Магазин «${STORE_NAMES[(state.stores.length - 1) % STORE_NAMES.length]}»`
+  recordOp(state, { type: 'investment', storeId: null, source: 'player', lines: [], amount: -OPEN_STORE.cost, category: 'open_store', note: `Открытие точки: ${name}` })
+  const store = addStore(state, name, 'shop')
+  store.queue = generateQueue(state, store)
+  const first = state.stage !== 'chain'
+  state.stage = 'chain'
+  state.stageDays.chain ??= state.day
+  pushMessage(state, 'good', `${name} открыт. ${first ? 'Теперь это сеть: поставщик даёт скидку 8%, доступны правила на всю сеть. ' : ''}Склад новой точки пуст.`)
+  return { ok: true, storeId: store.id, message: `${name} открыт` }
+}
+
+// ───────────────────────── автоматизация ─────────────────────────
+
+export function addRule(state: GameState, rule: Omit<Rule, 'id' | 'createdDay'>): ActionResult & { ruleId?: string } {
+  if (state.rules.length >= RULE_LIMIT[state.stage]) return { ok: false, error: `На этапе «${stageTitle(state)}» можно не больше ${RULE_LIMIT[state.stage]} правил` }
+  const err = validateRule(state, rule)
+  if (err) return { ok: false, error: err }
+  const r: Rule = { ...rule, id: `r${newId(state)}`, createdDay: state.day }
+  state.rules.push(r)
+  return { ok: true, ruleId: r.id, message: `Правило «${r.name}» сработает в конце дня` }
+}
+
+export function updateRule(state: GameState, id: string, patch: Partial<Omit<Rule, 'id' | 'createdDay'>>): ActionResult {
+  const r = state.rules.find((x) => x.id === id)
+  if (!r) return { ok: false, error: 'Правило не найдено' }
+  const next = { ...r, ...patch }
+  const err = validateRule(state, next)
+  if (err) return { ok: false, error: err }
+  Object.assign(r, patch)
+  return { ok: true }
+}
+
+export function deleteRule(state: GameState, id: string): ActionResult {
+  state.rules = state.rules.filter((r) => r.id !== id)
+  return { ok: true }
+}
+
+function validateRule(state: GameState, r: Omit<Rule, 'id' | 'createdDay'>): string | null {
+  if (!r.name.trim()) return 'Дайте правилу название'
+  if (r.storeId === '*' && state.stage !== 'chain') return 'Правило на всю сеть доступно после открытия второй точки'
+  if (r.storeId !== '*' && !state.stores.some((s) => s.id === r.storeId)) return 'Нет такого магазина'
+  if (r.productId !== '*' && !PRODUCT_BY_ID[r.productId]) return 'Нет такого товара'
+  const t = r.trigger
+  if (t.kind === 'stock_below' && !(t.units >= 1 && t.units <= 500)) return 'Порог остатка — от 1 до 500 шт.'
+  if (t.kind === 'cover_below' && !(t.days > 0 && t.days <= 30)) return 'Порог запаса — от 0,1 до 30 дней'
+  const a = r.action
+  if (a.kind === 'fixed' && !(Number.isInteger(a.qty) && a.qty >= 1 && a.qty <= 500)) return 'Количество — целое от 1 до 500'
+  if (a.kind === 'up_to' && !(Number.isInteger(a.level) && a.level >= 1 && a.level <= 500)) return 'Уровень — целое от 1 до 500'
+  if (a.kind === 'cover' && !(a.days > 0 && a.days <= 30)) return 'Запас — от 0,1 до 30 дней'
+  return null
+}
+
+export function stageTitle(state: GameState): string {
+  return { stall: 'Ларёк', shop: 'Магазин', chain: 'Сеть' }[state.stage]
+}
+
+interface PlannedLine {
+  rule: Rule
+  productId: ProductId
+  qty: number
+  forecast: number
+  stockBefore: number
+}
+
+/** Вызывается в конце дня после обновления прогноза. Создаёт заказы с доставкой на следующее утро. */
+export function runAutomation(state: GameState): void {
+  if (!state.rules.some((r) => r.enabled)) return
+  const handled = new Set<string>()
+  const plan = new Map<string, PlannedLine[]>()
+  let budget = availableCash(state)
+  const log = (r: Rule, storeId: string, productId: ProductId, result: 'ordered' | 'skipped', qty: number, cost: number, forecast: number, stockBefore: number, reason: string) => {
+    state.autoLog.push({ day: state.day, ruleId: r.id, ruleName: r.name, storeId, productId, result, qty, cost, forecast, stockBefore, reason })
+  }
+  for (const rule of state.rules) {
+    if (!rule.enabled) continue
+    const stores = rule.storeId === '*' ? state.stores : state.stores.filter((s) => s.id === rule.storeId)
+    const products = rule.productId === '*' ? availableProducts(state) : availableProducts(state).filter((p) => p.id === rule.productId)
+    for (const store of stores) {
+      for (const p of products) {
+        const key = `${store.id}|${p.id}`
+        const stock = store.stock[p.id]
+        const transit = inTransit(state, store.id, p.id)
+        const have = stock + transit
+        const f = forecastOf(state, store.id, p.id).value
+        const fSafe = Math.max(f, 0.1)
+        const triggered = rule.trigger.kind === 'stock_below' ? have < rule.trigger.units : have / fSafe < rule.trigger.days
+        if (!triggered) continue
+        if (handled.has(key)) {
+          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, 'Этот товар сегодня уже заказало правило выше в списке')
+          continue
+        }
+        handled.add(key)
+        const a = rule.action
+        let qty = a.kind === 'fixed' ? a.qty : a.kind === 'up_to' ? a.level - have : Math.ceil(f * a.days) - have
+        const room = capacity(store) - have
+        let reason = describeTrigger(rule, have, f)
+        if (qty > room) {
+          qty = room
+          reason += `; урезано до места на складе (${room} шт.)`
+        }
+        if (qty <= 0) {
+          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; заказывать нечего: склад полон или товар уже в пути`)
+          continue
+        }
+        const uc = unitCost(state, p.id)
+        const isFirst = !plan.has(store.id)
+        const fee = isFirst ? KIND_CONFIG[store.kind].deliveryFee : 0
+        if (qty * uc + fee > budget) {
+          const can = Math.floor((budget - fee) / uc)
+          if (can <= 0) {
+            log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; не хватает денег: нужно ${fmt(qty * uc + fee)} ₽, свободно ${fmt(Math.max(0, budget))} ₽`)
+            continue
+          }
+          reason += `; денег хватило на ${can} из ${qty} шт.`
+          qty = can
+        }
+        budget -= qty * uc + fee
+        if (isFirst) plan.set(store.id, [])
+        plan.get(store.id)!.push({ rule, productId: p.id, qty, forecast: f, stockBefore: stock })
+        log(rule, store.id, p.id, 'ordered', qty, qty * uc, f, stock, reason)
+      }
+    }
+  }
+  for (const [storeId, lines] of plan) {
+    const res = placeOrder(state, storeId, lines.map((l) => ({ productId: l.productId, qty: l.qty })), {
+      source: 'auto',
+      ruleIds: [...new Set(lines.map((l) => l.rule.id))],
+      arriveDay: state.day + 1,
+    })
+    if (!res.ok) pushMessage(state, 'warn', `Автозаказ для ${getStore(state, storeId).name} не прошёл: ${res.error}`)
+  }
+  if (state.autoLog.length > AUTOLOG_CAP) state.autoLog.splice(0, state.autoLog.length - AUTOLOG_CAP)
+}
+
+function describeTrigger(rule: Rule, have: number, f: number): string {
+  if (rule.trigger.kind === 'stock_below') return `остаток с учётом пути ${have} < ${rule.trigger.units}`
+  return `запаса на ${round2(have / Math.max(f, 0.1))} дн. < ${rule.trigger.days} (прогноз ${round2(f)} шт./день)`
+}
+
+// ───────────────────────── адаптация ─────────────────────────
+
+/**
+ * Экспоненциальное сглаживание спроса: новый = старый + α·(наблюдение − старый).
+ * Наблюдение — сколько штук спросили за день (продано + не хватило), поэтому
+ * дефицит не занижает прогноз. Прошлые операции не меняются: прогноз влияет
+ * только на будущие автозаказы и подсказки.
+ */
+export function updateForecasts(state: GameState): void {
+  const a = state.adaptation
+  for (const store of state.stores) {
+    for (const p of availableProducts(state)) {
+      const c = a.forecast[store.id][p.id]
+      const observed = store.todayRequested[p.id] ?? 0
+      const before = c.value
+      const raw = before + a.alpha * (observed - before)
+      const after = round2(Math.min(c.initial * FORECAST_MAX_RATIO, Math.max(c.initial * FORECAST_MIN_RATIO, raw)))
+      c.value = after
+      c.samples++
+      c.lastObserved = observed
+      c.lastDay = state.day
+      a.history.push({ day: state.day, storeId: store.id, productId: p.id, before, observed, after })
+    }
+  }
+  if (a.history.length > HISTORY_CAP) a.history.splice(0, a.history.length - HISTORY_CAP)
+}
+
+export function setAlpha(state: GameState, alpha: number): ActionResult {
+  if (!(alpha >= ALPHA_MIN && alpha <= ALPHA_MAX)) return { ok: false, error: `α от ${ALPHA_MIN} до ${ALPHA_MAX}` }
+  state.adaptation.alpha = round2(alpha)
+  return { ok: true }
+}
+
+export function resetAdaptation(state: GameState): ActionResult {
+  const a = state.adaptation
+  for (const storeId of Object.keys(a.forecast)) {
+    for (const c of Object.values(a.forecast[storeId])) {
+      c.value = c.initial
+      c.samples = 0
+      c.lastObserved = null
+      c.lastDay = null
+    }
+  }
+  a.history = []
+  a.alpha = DEFAULT_ALPHA
+  a.resets++
+  a.lastResetDay = state.day
+  pushMessage(state, 'info', 'Адаптация сброшена: прогнозы вернулись к оценкам из справочника, α = 0,3. Журнал операций не изменился.')
+  return { ok: true, message: 'Прогнозы сброшены к справочным' }
+}
+
+// ───────────────────────── формат ─────────────────────────
+
+export function fmt(n: number): string {
+  return Math.round(n).toLocaleString('ru-RU').replace(/[  ]/g, ' ')
+}

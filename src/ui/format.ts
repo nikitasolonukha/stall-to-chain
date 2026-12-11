@@ -1,0 +1,63 @@
+import { PRODUCT_BY_ID } from '../engine/catalog'
+import { fmt } from '../engine/engine'
+import type { ExpenseCategory, Operation, OpSource, OpType } from '../engine/types'
+
+export const rub = (n: number) => `${fmt(n)} ₽`
+export const signed = (n: number) => (n > 0 ? `+${fmt(n)} ₽` : n < 0 ? `−${fmt(-n)} ₽` : '0 ₽')
+export const num = (n: number, digits = 1) => n.toLocaleString('ru-RU', { maximumFractionDigits: digits }).replace(/[  ]/g, ' ')
+
+export const OP_TYPE_LABEL: Record<OpType, string> = {
+  sale: 'Продажа',
+  missed: 'Ушёл без покупки',
+  purchase: 'Поставка',
+  expense: 'Расход',
+  withdrawal: 'Владельцу',
+  investment: 'Вложение',
+}
+
+export const SOURCE_LABEL: Record<OpSource, string> = {
+  player: 'вы',
+  auto: 'автоматика',
+  sim: 'симуляция',
+  system: 'система',
+}
+
+export const CATEGORY_LABEL: Record<ExpenseCategory, string> = {
+  rent: 'Аренда',
+  salary: 'Зарплата',
+  delivery: 'Доставка',
+  upgrade: 'Расширение',
+  open_store: 'Новая точка',
+}
+
+export const pname = (id: string) => PRODUCT_BY_ID[id]?.name ?? id
+
+export function opGoods(op: Operation): string {
+  const parts = op.lines.map((l) => `${pname(l.productId)} ${l.qty > 0 ? '+' : '−'}${Math.abs(l.qty)} → ${l.stockAfter}`)
+  if (op.missed) parts.push(...op.missed.map((m) => `нет: ${pname(m.productId)} ×${m.qty}`))
+  return parts.join(', ')
+}
+
+/** Человеческое описание операции: что произошло и что изменилось */
+export function describeOp(op: Operation, storeName: (id: string | null) => string): string {
+  const where = op.storeId ? ` · ${storeName(op.storeId)}` : ''
+  switch (op.type) {
+    case 'sale': {
+      const goods = op.lines.map((l) => `${pname(l.productId)} ×${-l.qty} по ${fmt(l.unitPrice)} ₽ (осталось ${l.stockAfter})`).join(', ')
+      const miss = op.missed ? `. Не нашлось: ${op.missed.map((m) => `${pname(m.productId)} ×${m.qty}`).join(', ')}` : ''
+      return `Продажа${where}: ${goods}${miss}. Касса ${signed(op.amount)} → ${rub(op.cashAfter)}`
+    }
+    case 'missed':
+      return `Покупатель ушёл${where}: на полке нет ${op.missed!.map((m) => `${pname(m.productId)} ×${m.qty}`).join(', ')}. Деньги и остатки не изменились`
+    case 'purchase': {
+      const goods = op.lines.map((l) => `${pname(l.productId)} +${l.qty} (стало ${l.stockAfter})`).join(', ')
+      return `Поставка №${op.deliveryId} принята${where}: ${goods}. Касса ${signed(op.amount)} → ${rub(op.cashAfter)}${op.note ? `. ${op.note}` : ''}`
+    }
+    case 'expense':
+      return `${CATEGORY_LABEL[op.category!]}${where}: ${signed(op.amount)} → касса ${rub(op.cashAfter)}`
+    case 'investment':
+      return `${op.note}: ${signed(op.amount)} → касса ${rub(op.cashAfter)}`
+    case 'withdrawal':
+      return `Владелец забрал ${rub(op.ownerDelta!)}: касса бизнеса → ${rub(op.cashAfter)}`
+  }
+}
