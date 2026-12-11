@@ -7,6 +7,9 @@ export interface TutCtx {
   game: GameState
   win: string | null
   running: boolean
+  /** сколько операций и поставок было, когда начался шаг: считаем только новые */
+  opsAtStart: number
+  deliveriesAtStart: number
 }
 
 export interface TutStep {
@@ -24,9 +27,11 @@ export interface TutStep {
   pause?: boolean
   /** остановить время, как только цель появилась на экране, и ждать нажатия */
   freeze?: boolean
+  /** шаг про открытое окно: пузырь не прячется, пока окно открыто */
+  inWin?: boolean
 }
 
-const hasPlayerOp = (g: GameState, type: string) => g.ops.some((o) => o.source === 'player' && o.type === type)
+const hasPlayerOp = (c: TutCtx, type: string) => c.game.ops.slice(c.opsAtStart).some((o) => o.source === 'player' && o.type === type)
 
 export const TUTORIAL: TutStep[] = [
   {
@@ -62,27 +67,31 @@ export const TUTORIAL: TutStep[] = [
   },
   {
     target: '.pcard',
+    inWin: true,
     title: 'Карточка товара',
     text: 'Сверху — сколько лежит на полке. «Спрос» — сколько штук берут в день. Кнопками − и + меняются цена и количество в заказе.',
     pause: true,
   },
   {
     target: '[data-tut="fill"]',
+    inWin: true,
     title: 'Помощник посчитает',
     text: 'Нажмите — помощник сам впишет, сколько каждого товара взять, чтобы хватило на 2 дня. Деньги на аренду он оставит.',
     click: true,
-    done: (c) => c.game.deliveries.length > 0 || hasPlayerOp(c.game, 'purchase'),
+    done: (c) => c.game.deliveries.length > c.deliveriesAtStart || hasPlayerOp(c, 'purchase'),
     pause: true,
   },
   {
     target: '[data-tut="order"]',
+    inWin: true,
     title: 'Заказать',
     text: 'Внизу видна сумма заказа. Нажмите «Заказать у поставщика». Деньги спишутся, только когда примете товар.',
-    done: (c) => c.game.deliveries.length > 0 || hasPlayerOp(c.game, 'purchase'),
+    done: (c) => c.game.deliveries.length > c.deliveriesAtStart || hasPlayerOp(c, 'purchase'),
     pause: true,
   },
   {
     target: '.gwin-close',
+    inWin: true,
     title: 'Закройте окно',
     text: 'Пока окно открыто, время стоит. Закройте его крестиком.',
     done: (c) => c.win === null,
@@ -105,10 +114,10 @@ export const TUTORIAL: TutStep[] = [
   {
     target: '.customer',
     title: 'Первый покупатель',
-    text: 'Время остановилось, покупатель ждёт вас. Над ним корзина: что он хочет купить. Нажмите на покупателя — продадите сразу, над кассой выскочит монетка. В обычной игре продавец обслуживает и сам, но медленнее.',
-    done: (c) => hasPlayerOp(c.game, 'sale') || hasPlayerOp(c.game, 'missed'),
+    text: 'Время остановилось, покупатель ждёт вас. Над ним корзина: что он хочет купить. Нажмите на покупателя — продадите сразу, над кассой выскочит монетка. В обычной игре продавец обслуживает и сам, но только тех, кто дошёл до прилавка, и медленнее вас.',
+    done: (c) => hasPlayerOp(c, 'sale') || hasPlayerOp(c, 'missed'),
     freeze: true,
-    waiting: 'Ждём первого покупателя… Он вот-вот подойдёт к прилавку.',
+    waiting: 'Ждём первого покупателя… Он придёт справа и встанет у прилавка, время замрёт.',
   },
   {
     target: '.ticker',

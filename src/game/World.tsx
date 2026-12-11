@@ -1,3 +1,4 @@
+import type React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { PRODUCT_BY_ID } from '../engine/catalog'
 import { availableProducts, capacity, fmt } from '../engine/engine'
@@ -6,6 +7,8 @@ import { ProductGlyph } from './icons'
 
 export const DAY_START = 8 * 60
 export const DAY_END = 22 * 60
+/** сколько настоящих миллисекунд покупатель идёт до прилавка на скорости ×1 */
+export const WALK_MS = 2200
 
 export interface Leaving {
   key: number
@@ -23,6 +26,8 @@ interface Props {
   waiting: Customer[]
   leaving: Leaving[]
   hint: 'truck' | 'customer' | null
+  /** скорость игры: покупатели на ×4 идут быстрее */
+  speed: number
   onServe: (c: Customer) => void
   onAccept: (d: Delivery) => void
 }
@@ -54,7 +59,7 @@ function skyColors(t: number): [string, string] {
   return [mix('#e98a5c', '#2c3a66', k), mix('#f7cf8f', '#7a6a8f', k)]
 }
 
-export function World({ game, store, storeIndex, minute, waiting, leaving, hint, onServe, onAccept }: Props) {
+export function World({ game, store, storeIndex, minute, waiting, leaving, hint, speed, onServe, onAccept }: Props) {
   const t = Math.max(0, Math.min(1, (minute - DAY_START) / (DAY_END - DAY_START)))
   const [skyTop, skyBottom] = skyColors(t)
   const dusk = t > 0.8 ? Math.min(0.38, (t - 0.8) * 1.9) : 0
@@ -85,7 +90,7 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
     ro.observe(el)
     return () => ro.disconnect()
   }, [narrow])
-  const nW = isShop ? 870 : 770
+  const nW = isShop ? 940 : 840
   const nH = Math.max(560, nW / aspect)
   const top = narrow ? 560 - nH : 0
   return (
@@ -177,7 +182,9 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
 
       {/* очередь */}
       {visible.map((c, i) => {
-        const x = counterX + i * 58
+        const x = counterX + i * (narrow ? 42 : 58)
+        // каждый новый покупатель идёт пешком от правого края улицы до своего места в очереди
+        const walk = WALK_MS / 1000 / speed
         return (
           <g
             key={c.id}
@@ -189,7 +196,10 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
             onClick={() => onServe(c)}
             onKeyDown={(e) => e.key === 'Enter' && onServe(c)}
           >
-            <g className="walk-in">
+            <g
+              className="walk-in"
+              style={{ '--from': `${(narrow ? nW : 1200) + 60 - x}px`, '--walk': `${walk}s`, '--steps': Math.max(2, Math.round(walk / 0.3)) } as React.CSSProperties}
+            >
               <Person x={0} y={452} look={c.look} />
               {i === 0 && <Basket items={c.items} />}
             </g>
@@ -198,8 +208,8 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
       })}
       {more > 0 && (
         <g>
-          <rect x="1110" y="300" width="80" height="34" rx="17" fill="#fff4dc" stroke="#3b2a1a" strokeWidth="2.5" />
-          <text x="1150" y="322" textAnchor="middle" className="w-label">
+          <rect x={(narrow ? nW : 1200) - 90} y="300" width="80" height="34" rx="17" fill="#fff4dc" stroke="#3b2a1a" strokeWidth="2.5" />
+          <text x={(narrow ? nW : 1200) - 50} y="322" textAnchor="middle" className="w-label">
             +{more}
           </text>
         </g>
@@ -211,7 +221,7 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
           <g className="leave-anim">
           <Person x={0} y={452} look={l.customer.look} bag={l.happy} sad={!l.happy} />
           {!l.happy && (
-            <g transform="translate(-30 300)">
+            <g transform="translate(-30 266)">
               <rect width="60" height="40" rx="10" fill="#fff4dc" stroke="#3b2a1a" strokeWidth="2.5" />
               <g transform="translate(18 8)">
                 <ProductGlyph id={l.missed[0]} />
@@ -393,7 +403,7 @@ function Truck({ x, y }: { x: number; y: number }) {
 function Basket({ items }: { items: Customer['items'] }) {
   const w = items.length * 46 + 14
   return (
-    <g transform={`translate(${-w / 2} 318)`}>
+    <g transform={`translate(${-w / 2} 262)`}>
       <g className="basket">
       <rect width={w} height="44" rx="12" fill="#fff4dc" stroke="#3b2a1a" strokeWidth="2.5" />
       <path d={`M${w / 2 - 8} 44 l8 12 l8 -12`} fill="#fff4dc" stroke="#3b2a1a" strokeWidth="2.5" strokeLinejoin="round" />

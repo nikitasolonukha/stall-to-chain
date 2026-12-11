@@ -86,3 +86,27 @@ export function shortOp(op: Operation): { text: string; tone: 'pos' | 'neg' | 'w
       return { text: `Владелец забрал ${fmt(op.ownerDelta!)} ₽`, tone: 'info' }
   }
 }
+
+/** Карточка для ленты событий под улицей: что случилось, сумма крупно, подробности мелко */
+export function tickCard(op: Operation): { title: string; amount: string; detail: string; tone: 'pos' | 'neg' | 'warn' | 'info' } {
+  const money = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v))} ₽`
+  switch (op.type) {
+    case 'sale':
+      return { title: 'Продажа', amount: money(op.amount), detail: op.lines.map((l) => `${pname(l.productId)} ×${-l.qty}`).join(', '), tone: 'pos' }
+    case 'missed':
+      return { title: 'Ушёл без покупки', amount: '0 ₽', detail: `нет: ${op.missed!.map((m) => pname(m.productId)).join(', ')}`, tone: 'warn' }
+    case 'purchase':
+      return { title: 'Поставка', amount: money(op.amount), detail: `+${op.lines.reduce((s, l) => s + l.qty, 0)} шт. на полки`, tone: 'neg' }
+    case 'expense':
+      return {
+        title: { rent: 'Аренда', salary: 'Зарплата', delivery: 'Доставка', upgrade: 'Ремонт', open_store: 'Новая точка' }[op.category!] ?? 'Расход',
+        amount: money(op.amount),
+        detail: 'расход бизнеса',
+        tone: 'neg',
+      }
+    case 'investment':
+      return { title: 'Вложение', amount: money(op.amount), detail: op.note ?? '', tone: 'neg' }
+    case 'withdrawal':
+      return { title: 'Владелец забрал', amount: `${fmt(op.ownerDelta!)} ₽`, detail: 'в карман, не расход', tone: 'info' }
+  }
+}

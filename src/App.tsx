@@ -3,16 +3,16 @@ import { STAGE_INFO } from './engine/catalog'
 import { WEEKDAYS, acceptDelivery, availableCash, endDay, reserved, serveCustomer, weekdayIndex, withdraw } from './engine/engine'
 import type { Customer, Delivery, GameState, OpSource, StageId } from './engine/types'
 import { UiIcon, type UiIconName } from './game/icons'
-import { daySummary, shortOp, stageProgress, type DaySummary } from './game/progress'
+import { daySummary, stageProgress, tickCard, type DaySummary } from './game/progress'
 import { music } from './game/music'
 import { TUTORIAL, Tutorial } from './game/Tutorial'
-import { DAY_END, DAY_START, World, type Leaving } from './game/World'
+import { DAY_END, DAY_START, WALK_MS, World, type Leaving } from './game/World'
 import { act, loadGame, newGame, useGame } from './store'
 import { AdaptationTab } from './ui/AdaptationTab'
 import { AutomationTab } from './ui/AutomationTab'
 import { describeOp, rub } from './ui/format'
 import { GrowthTab } from './ui/GrowthTab'
-import { OpsTab } from './ui/OpsTab'
+import { OpsTab, opIcon } from './ui/OpsTab'
 import { ProductsTab } from './ui/ProductsTab'
 import { ReportTab } from './ui/ReportTab'
 import { SimTab } from './ui/SimTab'
@@ -29,7 +29,7 @@ const DOCK: { id: WinId; label: string; short?: string; icon: UiIconName; title:
 ]
 
 /** Игровых минут за реальную секунду на скорости ×1: день 8:00–22:00 длится 70 секунд */
-const MIN_PER_SEC = 12
+const MIN_PER_SEC = 7
 /** Сколько игровых минут продавец тратит на одного покупателя */
 const SERVICE_MIN = { stall: 11, shop: 4.5 }
 /** Через сколько игровых минут помощник сам принимает приехавшую поставку */
@@ -131,11 +131,16 @@ export default function App() {
     setTut(null)
   }, [])
   const nextTut = useCallback(() => setTut((t) => (t === null ? null : t + 1)), [])
+  // точка отсчёта шага: при повторном обучении старые продажи и поставки не засчитываются
+  const tutBase = useRef({ ops: 0, deliveries: 0 })
+  useEffect(() => {
+    tutBase.current = { ops: gameRef.current.ops.length, deliveries: gameRef.current.deliveries.length }
+  }, [tut])
   useEffect(() => {
     if (tut === null) return
     if (tut >= TUTORIAL.length) return endTutorial()
     const step = TUTORIAL[tut]
-    if (step.done?.({ game, win, running })) nextTut()
+    if (step.done?.({ game, win, running, opsAtStart: tutBase.current.ops, deliveriesAtStart: tutBase.current.deliveries })) nextTut()
   }, [tut, rev, win, running, game, endTutorial, nextTut])
   const tutStep = tut !== null && tut < TUTORIAL.length ? TUTORIAL[tut] : null
 
@@ -157,6 +162,7 @@ export default function App() {
 
   const serve = useCallback((sid: string, c: Customer, source: OpSource) => {
     act((g) => serveCustomer(g, sid, c.id, source), { quiet: true })
+    delete arrivedAt.current[c.id]
     const g = gameRef.current
     const op = g.ops[g.ops.length - 1]
     if (sid !== storeRef.current) return
@@ -165,6 +171,8 @@ export default function App() {
     setTimeout(() => setLeaving((l) => l.filter((x) => x.key !== item.key)), 1700)
   }, [])
   const gameRef = useRef(game)
+  /** когда покупатель появился на улице (настоящее время), чтобы дать ему дойти */
+  const arrivedAt = useRef<Record<string, number>>({})
   gameRef.current = game
   const storeRef = useRef(store.id)
   storeRef.current = store.id
@@ -198,9 +206,19 @@ export default function App() {
         acc.current[st.id] = (acc.current[st.id] ?? 0) + dm
         let w = waitingCount(g, st.id, m)
         if (w === 0) acc.current[st.id] = Math.min(acc.current[st.id], svc)
+        // продавец обслуживает только того, кто уже дошёл до прилавка
+        const now = performance.now()
+        for (let i = 0; i < w; i++) arrivedAt.current[st.queue[i].id] ??= now
         while (w > 0 && acc.current[st.id] >= svc) {
+          // после каждой продажи состояние новое: берём текущую очередь, а не снимок начала шага
+          const first = gameRef.current.stores.find((x) => x.id === st.id)!.queue[0]
+          const since = arrivedAt.current[first.id] ?? now
+          if ((now - since) * speed < WALK_MS) {
+            acc.current[st.id] = Math.min(acc.current[st.id], svc)
+            break
+          }
           acc.current[st.id] -= svc
-          serve(st.id, st.queue[0], 'sim')
+          serve(st.id, first, 'sim')
           w--
         }
       }
@@ -321,6 +339,7 @@ export default function App() {
           waiting={waiting}
           leaving={leaving}
           hint={coach?.target === 'truck' ? 'truck' : coach?.target === 'customer' ? 'customer' : null}
+          speed={speed}
           onServe={(c) => serve(store.id, c, 'player')}
           onAccept={(d: Delivery) => act((g) => acceptDelivery(g, d.id, 'player'))}
         />
@@ -333,18 +352,31 @@ export default function App() {
           </div>
         )}
         {!running && !coach && <div className="paused-badge">пауза · нажмите ▶</div>}
-        <button className="ticker" onClick={() => setWin('ops')} title="Открыть журнал операций">
+      </main>
+      <button className="ticker" onClick={() => setWin('ops')} title="Открыть журнал операций">
+        <span className="ticker-head">
+          <b>Последние события</b>
+          <span>весь журнал ›</span>
+        </span>
+        <span className="ticker-cards">
           {ticker.map((op) => {
-            const s = shortOp(op)
+            const c = tickCard(op)
             return (
-              <span key={op.id} className={`tick ${s.tone}`} title={describeOp(op, storeName)}>
-                {s.text}
+              <span key={op.id} className={`tcard ${c.tone}`} title={describeOp(op, storeName)}>
+                <span className="tcard-icon">
+                  <UiIcon name={opIcon(op)} size={22} />
+                </span>
+                <span className="tcard-text">
+                  <small>{c.title}</small>
+                  <b>{c.amount}</b>
+                  <em>{c.detail}</em>
+                </span>
               </span>
             )
           })}
-          {ticker.length === 0 && <span className="tick info">Здесь появятся продажи, поставки и расходы</span>}
-        </button>
-      </main>
+          {ticker.length === 0 && <span className="tcard empty">Здесь появятся продажи, поставки и расходы</span>}
+        </span>
+      </button>
 
       {/* ───── панель действий ───── */}
       <nav className="dock" aria-label="Меню игры">
@@ -434,7 +466,7 @@ export default function App() {
         </div>
       )}
 
-      {tutStep && !summary && !levelUp && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} />}
+      {tutStep && !summary && !levelUp && (win === null || tutStep.inWin) && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} />}
 
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (

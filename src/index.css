@@ -382,11 +382,11 @@ button.hud-card:active {
   filter: brightness(1.08);
 }
 .walk-in {
-  animation: walk-in 0.9s ease-out;
+  animation: walk-in var(--walk, 0.9s) cubic-bezier(0.3, 0, 0.6, 1);
 }
 @keyframes walk-in {
   from {
-    transform: translateX(420px);
+    transform: translateX(var(--from, 420px));
   }
 }
 .walk-in .leg,
@@ -396,11 +396,11 @@ button.hud-card:active {
 }
 .walk-in .leg.l,
 .leaving .leg.l {
-  animation: step 0.3s ease-in-out 3 alternate;
+  animation: step 0.3s ease-in-out var(--steps, 3) alternate;
 }
 .walk-in .leg.r,
 .leaving .leg.r {
-  animation: step 0.3s ease-in-out 3 alternate-reverse;
+  animation: step 0.3s ease-in-out var(--steps, 3) alternate-reverse;
 }
 .leaving .leg.l,
 .leaving .leg.r {
@@ -540,55 +540,94 @@ button.hud-card:active {
   font-weight: 700;
 }
 .ticker {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  align-items: flex-start;
-  background: rgba(255, 244, 220, 0.92);
-  border: 2px solid var(--ink);
-  border-radius: 12px;
-  padding: 7px 10px;
-  max-width: min(440px, 60%);
+  gap: 6px;
+  width: 100%;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 0 4px 0 var(--ink);
+  padding: 8px 10px 10px;
   cursor: pointer;
   text-align: left;
+  font: inherit;
+  color: var(--ink);
 }
-.tick {
-  font-size: 12.5px;
+.ticker:hover {
+  background: #fff8e8;
+}
+.ticker-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 14px;
+}
+.ticker-head span {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.ticker-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.tcard {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  background: #fffaf0;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  padding: 6px 10px;
+}
+.tcard.empty {
+  grid-column: 1 / -1;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.tcard-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  background: var(--paper-2);
+}
+.tcard-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.tcard-text small {
+  font-size: 12px;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.tcard-text b {
+  font-size: 18px;
+}
+.tcard.pos b {
+  color: #23803f;
+}
+.tcard.neg b {
+  color: #c0392b;
+}
+.tcard.warn b {
+  color: #9a6a00;
+}
+.tcard-text em {
+  font-style: normal;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 100%;
-  padding-left: 12px;
-  position: relative;
-}
-.tick::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 5px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ink-soft);
-}
-.tick.pos::before {
-  background: var(--green);
-}
-.tick.neg::before {
-  background: var(--red);
-}
-.tick.warn::before {
-  background: var(--gold);
-}
-.tick.info::before {
-  background: var(--blue);
-}
-.tick:first-child {
-  font-size: 13.5px;
 }
 
 /* ───── нижняя панель ───── */
@@ -1606,12 +1645,29 @@ button.hud-card:active {
     max-width: 92%;
   }
   .ticker {
-    right: 6px;
-    bottom: 6px;
-    max-width: 75%;
+    padding: 6px 8px 8px;
+    gap: 4px;
   }
-  .ticker .tick:nth-child(n + 2) {
+  .ticker-head {
+    font-size: 13px;
+  }
+  .ticker-cards {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .tcard:nth-child(n + 3) {
     display: none;
+  }
+  .tcard {
+    padding: 4px 6px;
+    gap: 6px;
+  }
+  .tcard-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .tcard-text b {
+    font-size: 15px;
   }
   .dock {
     position: fixed;
@@ -3079,11 +3135,11 @@ button.hud-card:active {
 @media (min-width: 641px) {
   /* сцена не выталкивает панель за нижний край: при нехватке высоты срезается небо */
   .world-box {
-    max-height: calc(100vh - 250px);
-    min-height: 340px;
+    max-height: calc(100vh - 362px);
+    min-height: 300px;
   }
   .store-chips + .world-box {
-    max-height: calc(100vh - 300px);
+    max-height: calc(100vh - 412px);
   }
 }
 .dock-btn.off {
