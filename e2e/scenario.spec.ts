@@ -120,12 +120,13 @@ test('основной сценарий: поставка, продажа, пр�
   await rewind(page, 7)
   await openWin(page, 'Развитие')
   // открыть точку можно, когда на неё и на запас хватает денег: при необходимости докручиваем дни
-  for (let i = 0; i < 5 && !(await page.getByRole('button', { name: /Открыть точку/ }).isVisible()); i++) {
+  const openBtn = page.locator('.quest button', { hasText: /^Открыть .* за/ })
+  for (let i = 0; i < 5 && !(await openBtn.isEnabled()); i++) {
     await closeWin(page)
     await rewind(page, 7)
     await openWin(page, 'Развитие')
   }
-  await page.getByRole('button', { name: /Открыть точку/ }).click()
+  await openBtn.click()
   await okLevelUp(page)
   g = await game(page)
   expect(g.stage).toBe('chain')

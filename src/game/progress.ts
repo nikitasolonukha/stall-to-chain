@@ -1,5 +1,5 @@
 import { STAGE_INFO } from '../engine/catalog'
-import { fixedCosts, openStoreChecks, runwayDays, upgradeChecks } from '../engine/engine'
+import { fixedCosts, nextStoreName, openStoreChecks, runwayDays, upgradeChecks } from '../engine/engine'
 import { summarize } from '../engine/reports'
 import type { GameState, Operation } from '../engine/types'
 import { fmt } from '../engine/engine'
@@ -15,9 +15,10 @@ export function checkRatio(c: { ok: boolean; current: string; target: string }):
 }
 
 /** Прогресс до следующего этапа: среднее по условиям, каждое не больше 100% */
-export function stageProgress(g: GameState): { next: string | null; pct: number; ready: boolean } {
+export function stageProgress(g: GameState): { next: string | null; pct: number; ready: boolean; done?: boolean } {
+  if (g.stage === 'chain' && !nextStoreName(g)) return { next: null, pct: 100, ready: false, done: true }
   const checks = g.stage === 'stall' ? upgradeChecks(g) : openStoreChecks(g)
-  const next = g.stage === 'stall' ? STAGE_INFO.shop.title : g.stage === 'shop' ? STAGE_INFO.chain.title : 'новая точка'
+  const next = g.stage === 'stall' ? STAGE_INFO.shop.title : g.stage === 'shop' ? STAGE_INFO.chain.title : `точка ${g.stores.length + 1}`
   const pct = Math.round((checks.reduce((s, c) => s + checkRatio(c), 0) / checks.length) * 100)
   return { next, pct, ready: checks.every((c) => c.ok) }
 }

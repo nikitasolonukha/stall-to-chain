@@ -210,7 +210,7 @@ function useTargetRect(selector: string | undefined): Rect | null {
   return rect
 }
 
-export function Tutorial({ step, index, total, onNext, onSkip }: { step: TutStep; index: number; total: number; onNext: () => void; onSkip: () => void }) {
+export function Tutorial({ step, index, total, onNext, onSkip, musicOn, onMusic }: { step: TutStep; index: number; total: number; onNext: () => void; onSkip: () => void; musicOn: boolean; onMusic: () => void }) {
   const rect = useTargetRect(step.target)
   const bubble = useRef<HTMLDivElement>(null)
   const [bh, setBh] = useState(160)
@@ -282,6 +282,10 @@ export function Tutorial({ step, index, total, onNext, onSkip }: { step: TutStep
             </span>
             <b>{step.title}</b>
           </div>
+          {/* панель под затемнением, поэтому музыку можно выключить прямо отсюда */}
+          <button className="tut-music" onClick={onMusic} aria-pressed={musicOn} title={musicOn ? 'Выключить музыку (M)' : 'Включить музыку (M)'} aria-label="Музыка">
+            <UiIcon name={musicOn ? 'music' : 'mute'} size={22} />
+          </button>
         </div>
         <p>{!rect && step.waiting ? step.waiting : step.text}</p>
         <div className="tut-actions">

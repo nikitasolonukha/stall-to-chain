@@ -215,4 +215,7 @@ class Music {
   }
 }
 
-export const music = new Music()
+// Один проигрыватель на страницу. При горячей перезагрузке модуля новый экземпляр
+// не создаётся, иначе старый продолжал бы играть и кнопка его бы не выключила.
+const g = globalThis as unknown as { __stallMusic?: Music }
+export const music: Music = (g.__stallMusic ??= new Music())

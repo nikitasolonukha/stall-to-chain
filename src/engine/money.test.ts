@@ -8,6 +8,10 @@ import {
   deposit,
   endDay,
   fixedCosts,
+  nextStoreName,
+  openStore,
+  openStoreChecks,
+  upgradeToShop,
   placeOrder,
   repayLoan,
   setPrice,
@@ -116,5 +120,37 @@ describe('цены', () => {
       return summarize(g.ops, { fromDay: 1, toDay: g.day, storeId: 'all' }).result
     }
     expect(run(2)).toBeLessThan(run(1))
+  })
+})
+
+describe('развитие сети', () => {
+  it('новую точку нельзя открыть сразу после предыдущей: «можно расти» не висит по кругу', () => {
+    const g = createGame(1)
+    const d = placeOrder(g, 's1', ['water', 'bread', 'milk', 'chips', 'gum'].map((productId) => ({ productId, qty: 20 })), { source: 'player' })
+    acceptDelivery(g, d.deliveryId!, 'player')
+    const smart = { enabled: true, productId: '*', trigger: { kind: 'cover_below' as const, days: 1.5 }, action: { kind: 'cover' as const, days: 2.5 } }
+    addRule(g, { name: 'Ларёк', storeId: 's1', ...smart })
+    const opened: number[] = []
+    for (let i = 0; i < 150 && g.stores.length < 4; i++) {
+      endDay(g)
+      if (g.stage === 'stall') upgradeToShop(g)
+      else {
+        const name = nextStoreName(g)
+        if (openStore(g).ok) {
+          if (!opened.length) addRule(g, { name: 'Сеть', storeId: '*', ...smart })
+          opened.push(g.day)
+          expect(g.stores.at(-1)!.name).toBe(name)
+          // новая точка открывается не с пустыми полками: стартовый завоз на 2 дня
+          expect(Object.values(g.stores.at(-1)!.stock).reduce((x, y) => x + y, 0)).toBeGreaterThan(0)
+          // сразу после открытия следующая точка закрыта условием «дней работы последней точки»
+          expect(openStoreChecks(g).find((c) => c.label.startsWith('Дней'))!.ok).toBe(false)
+          expect(openStore(g).ok).toBe(false)
+        }
+      }
+    }
+    expect(g.stores).toHaveLength(4)
+    for (let i = 1; i < opened.length; i++) expect(opened[i] - opened[i - 1]).toBeGreaterThanOrEqual(5)
+    expect(nextStoreName(g)).toBeNull()
+    allOk(g)
   })
 })

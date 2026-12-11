@@ -87,6 +87,14 @@ export default function App() {
       window.removeEventListener('keydown', go)
     }
   }, [musicOn])
+  // клавиша M включает и выключает музыку откуда угодно, кроме полей ввода
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key === 'm' || e.key === 'M' || e.key === 'ь' || e.key === 'Ь') && !(e.target instanceof HTMLInputElement) && !e.ctrlKey && !e.metaKey && !e.altKey) setMusicOn((v) => !v)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const [tut, setTut] = useState<number | null>(null)
   const tutChecked = useRef(false)
 
@@ -255,7 +263,9 @@ export default function App() {
   else if (arrived) coach = { text: 'Приехал поставщик! Нажмите на грузовик — товар встанет на полки, деньги спишутся. Через час помощник примет сам.', target: 'truck' }
   else if (!running && !playerSold) coach = { text: 'Нажмите ▶ — начнётся день, придут покупатели.', target: 'play' }
   else if (waiting.length > 0 && !playerSold) coach = { text: 'Нажмите на покупателя, чтобы продать ему корзину. Помощник тоже обслуживает, но медленнее.', target: 'customer' }
-  else if (progress.ready) coach = { text: `Можно расти: «${progress.next}». Откройте «Развитие».`, target: 'growth' }
+  else if (progress.ready && game.stage !== 'chain') coach = { text: `Можно расти: «${progress.next}». Откройте «Развитие».`, target: 'growth' }
+  else if (game.stores.length > 1 && !game.rules.some((r) => r.enabled && (r.storeId === '*' || r.storeId === store.id)))
+    coach = { text: `В «${store.name}» нет робота-закупщика: стартовый завоз кончится за пару дней. В «Роботах» выберите «Вся сеть», и правило будет пополнять все точки.`, target: 'auto' }
   else if (game.rules.length === 0 && game.day >= 2) coach = { text: 'Совет: в «Роботах» настройте автозаказ, чтобы полки не пустели.', target: 'auto' }
 
   const ticker = game.ops.filter((o) => o.storeId === store.id || o.storeId === null).slice(-4).reverse()
@@ -273,7 +283,9 @@ export default function App() {
             <span className="level-bar">
               <span style={{ width: `${progress.pct}%` }} />
             </span>
-            <span className="level-sub">{progress.ready ? `можно: ${progress.next}` : `до «${progress.next}» ${progress.pct}%`}</span>
+            <span className="level-sub">
+              {progress.done ? `сеть собрана: ${game.stores.length} точки` : progress.ready ? `можно: ${progress.next}` : `до «${progress.next}» ${progress.pct}%`}
+            </span>
           </span>
         </button>
 
@@ -478,7 +490,7 @@ export default function App() {
         </div>
       )}
 
-      {tutStep && !summary && !levelUp && (win === null || tutStep.inWin) && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} />}
+      {tutStep && !summary && !levelUp && (win === null || tutStep.inWin) && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} musicOn={musicOn} onMusic={() => setMusicOn(!musicOn)} />}
 
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (

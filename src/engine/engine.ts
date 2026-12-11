@@ -604,29 +604,64 @@ export function grossProfit(state: GameState): number {
   return Math.round(state.totals.revenue - state.totals.cogs)
 }
 
+/** Как будет называться следующая точка сети (или null, если сеть собрана) */
+export function nextStoreName(state: GameState): string | null {
+  if (state.stores.length >= OPEN_STORE.maxStores) return null
+  return `Магазин «${STORE_NAMES[(state.stores.length - 1) % STORE_NAMES.length]}»`
+}
+
 export function openStoreChecks(state: GameState): Check[] {
-  const shopDays = state.stageDays.shop ? state.day - state.stageDays.shop : 0
+  // новую точку можно открыть, когда последняя открытая проработала несколько дней:
+  // иначе условия выполнены сразу после открытия и «можно расти» висит по кругу
+  const lastOpen = state.stage === 'chain' ? Math.max(...state.stores.map((s) => s.openedDay)) : (state.stageDays.shop ?? state.day)
+  const shopDays = state.stage === 'stall' ? 0 : state.day - lastOpen
   return [
     { label: 'Есть магазин', ok: state.stage !== 'stall', current: state.stage === 'stall' ? 'ларёк' : 'да', target: 'магазин' },
-    { label: 'Дней после открытия магазина', ok: shopDays >= OPEN_STORE.minShopDays, current: String(shopDays), target: String(OPEN_STORE.minShopDays) },
+    {
+      label: state.stage === 'chain' ? 'Дней работы последней точки' : 'Дней после открытия магазина',
+      ok: shopDays >= OPEN_STORE.minShopDays,
+      current: String(shopDays),
+      target: String(OPEN_STORE.minShopDays),
+    },
     { label: 'Валовая прибыль за всё время', ok: grossProfit(state) >= OPEN_STORE.minGrossProfit, current: `${fmt(grossProfit(state))} ₽`, target: `${fmt(OPEN_STORE.minGrossProfit)} ₽` },
     { label: 'Деньги на открытие и запас на расходы', ok: availableCash(state) >= openStoreNeed(state), current: `${fmt(availableCash(state))} ₽`, target: `${fmt(openStoreNeed(state))} ₽` },
     { label: 'Точек в сети', ok: state.stores.length < OPEN_STORE.maxStores, current: String(state.stores.length), target: `до ${OPEN_STORE.maxStores}` },
   ]
 }
 
+/** Стартовый завоз новой точки на 2 дня по прогнозу: иначе она открывается с пустыми полками */
+function starterStock(state: GameState, store: StoreState): number {
+  const fee = KIND_CONFIG[store.kind].deliveryFee
+  let budget = availableCash(state) - fee - RESERVE_DAYS * fixedCosts(state)
+  const lines: BasketItem[] = []
+  for (const p of availableProducts(state)) {
+    let qty = Math.min(capacity(store), Math.ceil(forecastOf(state, store.id, p.id).value * 2))
+    const uc = unitCost(state, p.id)
+    qty = Math.max(0, Math.min(qty, Math.floor(budget / uc)))
+    if (!qty) continue
+    budget -= qty * uc
+    lines.push({ productId: p.id, qty })
+  }
+  if (!lines.length) return 0
+  const r = placeOrder(state, store.id, lines, { source: 'auto', arriveDay: state.day })
+  if (!r.ok) return 0
+  acceptDelivery(state, r.deliveryId!, 'auto')
+  return lines.reduce((s, l) => s + l.qty, 0)
+}
+
 export function openStore(state: GameState): ActionResult & { storeId?: string } {
   const failed = openStoreChecks(state).filter((c) => !c.ok)
   if (failed.length) return { ok: false, error: `Не выполнено: ${failed.map((c) => c.label.toLowerCase()).join(', ')}` }
-  const name = `Магазин «${STORE_NAMES[(state.stores.length - 1) % STORE_NAMES.length]}»`
+  const name = nextStoreName(state)!
   recordOp(state, { type: 'investment', storeId: null, source: 'player', lines: [], amount: -OPEN_STORE.cost, category: 'open_store', note: `Открытие точки: ${name}` })
   const store = addStore(state, name, 'shop')
   store.queue = generateQueue(state, store)
+  const starter = starterStock(state, store)
   const first = state.stage !== 'chain'
   state.stage = 'chain'
   state.stageDays.chain ??= state.day
   pushMessage(state, 'good', `${name} открыт. ${first ? 'Теперь это сеть: поставщик даёт скидку 8%, доступны правила на всю сеть. ' : ''}Склад новой точки пуст.`)
-  return { ok: true, storeId: store.id, message: `${name} открыт` }
+  return { ok: true, storeId: store.id, message: `${name} открыт${starter ? `, стартовый завоз ${starter} шт. уже на полках` : ''}` }
 }
 
 // ───────────────────────── автоматизация ─────────────────────────
