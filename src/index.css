@@ -3244,3 +3244,81 @@ button.hud-card:active {
   cursor: pointer;
   flex: none;
 }
+
+/* сумма в кассе не переносится по цифрам */
+.money-big {
+  white-space: nowrap;
+}
+
+/* планшет и узкий ноутбук: кнопки дока ужимаются и переносятся, а не уезжают за край */
+@media (min-width: 641px) and (max-width: 1180px) {
+  .dock {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .dock-btn,
+  .dock-btn.small {
+    flex: 1 1 74px;
+    min-width: 0;
+    padding: 6px 4px 5px;
+  }
+  .dock-spacer {
+    display: none;
+  }
+}
+
+/* низкий экран (1024×600): сцене хватает меньшей высоты, док остаётся на экране */
+@media (min-width: 641px) and (max-height: 700px) {
+  .world-box {
+    min-height: 200px;
+  }
+}
+
+/* вторая вкладка с той же игрой */
+.stale-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: grid;
+  place-items: center;
+  background: rgba(27, 37, 80, 0.55);
+  padding: 16px;
+}
+.stale-card {
+  max-width: 420px;
+  background: var(--paper);
+  border: var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  padding: 20px 22px;
+  display: grid;
+  gap: 12px;
+}
+.stale-card h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.stale-card p {
+  margin: 0;
+}
+
+/* 1001–1180 px: три колонки шапки не помещаются — «Закрыть день» остаётся иконкой (подпись в подсказке) */
+@media (min-width: 1001px) and (max-width: 1180px) {
+  .hud {
+    grid-template-columns: minmax(180px, 1fr) auto minmax(300px, auto);
+  }
+  .end-text {
+    display: none;
+  }
+}
+
+/* низкий экран: подпись «сохранено» уходит под сцену, показываем только ошибку сохранения */
+@media (min-width: 641px) and (max-height: 700px) {
+  .save {
+    display: none;
+  }
+  .save.error {
+    display: block;
+    z-index: 5;
+  }
+}

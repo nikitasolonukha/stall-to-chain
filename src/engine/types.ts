@@ -73,6 +73,8 @@ export interface Delivery {
   source: OpSource
   ruleIds: string[]
   status: DeliveryStatus
+  /** Пометка для операции приёмки (например, «Стартовый завоз новой точки») */
+  note?: string
 }
 
 export type OpType = 'sale' | 'missed' | 'purchase' | 'expense' | 'withdrawal' | 'investment' | 'deposit' | 'loan'
@@ -209,8 +211,52 @@ export interface GameState {
   nextId: number
   /** День, когда открылся этап (для условий и истории) */
   stageDays: Partial<Record<StageId, number>>
+  /** Старые дни журнала, свёрнутые в дневные итоги (подробно хранятся последние дни) */
+  archive: ArchiveDay[]
+  checkpoint: JournalCheckpoint | null
+  /** Сколько операций создано за всю игру (журнал хранит не все) */
+  opsMade: number
   /** Накопительные итоги для условий развития (дублируют сумму по журналу, сверяются в тестах) */
   totals: { revenue: number; cogs: number }
+}
+
+/** Итоги одного дня по одной точке (или по компании: ключ '' — операции без точки) */
+export interface DaySums {
+  revenue: number
+  cogs: number
+  purchases: number
+  expenses: Record<ExpenseCategory, number>
+  opex: number
+  investments: number
+  withdrawals: number
+  deposits: number
+  loanNet: number
+  netCash: number
+  salesCount: number
+  missedCount: number
+  unitsSold: number
+  unitsMissed: number
+  unitsReceived: number
+  opsCount: number
+}
+
+/** Свёрнутый день журнала: подробные операции удалены, итоги остались */
+export interface ArchiveDay {
+  day: number
+  cashEnd: number
+  byStore: Record<string, DaySums>
+}
+
+/** Контрольная точка: состояние на конец последнего свёрнутого дня, с неё продолжается сверка */
+export interface JournalCheckpoint {
+  day: number
+  cash: number
+  owner: number
+  loan: number
+  revenue: number
+  /** остаток по ключу «точка|товар» */
+  stock: Record<string, number>
+  ops: number
 }
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }

@@ -9,13 +9,13 @@ import { Advisor } from './kit'
 export function SimTab({ game, onDone }: { game: GameState; onDone: () => void }) {
   const [last, setLast] = useState<{ days: number; ops: number; cashBefore: number; cashAfter: number; message: string; warnings: string[] } | null>(null)
   const run = (days: number) => {
-    const ops = game.ops.length
+    const ops = game.opsMade
     const msgId = game.messages.at(-1)?.id ?? 0
     const cashBefore = game.cash
-    const r = act((g) => simulateDays(g, days), { quiet: true })
+    const r = act((g) => simulateDays(g, days), { quiet: true, now: true })
     // предупреждения за прогон: что роботы не смогли заказать, когда касса подошла к нулю
     const warnings = [...new Set(game.messages.filter((m) => m.id > msgId && m.kind !== 'info' && m.kind !== 'good').map((m) => m.text))].slice(-5)
-    if (r?.ok) setLast({ days, ops: game.ops.length - ops, cashBefore, cashAfter: game.cash, message: r.message ?? '', warnings })
+    if (r?.ok) setLast({ days, ops: game.opsMade - ops, cashBefore, cashAfter: game.cash, message: r.message ?? '', warnings })
   }
   return (
     <div className="tab-body">

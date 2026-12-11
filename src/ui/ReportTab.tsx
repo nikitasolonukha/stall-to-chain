@@ -16,20 +16,38 @@ export function ReportTab({ game, rev }: { game: GameState; rev: number }) {
   const period = useMemo(() => {
     if (range === 'today') return { fromDay: game.day, toDay: game.day }
     if (range === '7') return { fromDay: Math.max(1, game.day - 7), toDay: game.day - 1 }
-    if (range === 'custom') return { fromDay: from, toDay: to }
+    // перевёрнутый период («с 500 по 3») меняем местами, а не показываем нули
+    if (range === 'custom') return { fromDay: Math.min(from, to), toDay: Math.max(from, to) }
     return { fromDay: 1, toDay: game.day }
   }, [range, from, to, game.day])
 
-  const s = useMemo(() => summarize(game.ops, { ...period, storeId }), [rev, period, storeId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const s = useMemo(() => summarize(game.ops, { ...period, storeId }, game.archive), [rev, period, storeId]) // eslint-disable-line react-hooks/exhaustive-deps
   const checks = useMemo(() => reconcile(game), [rev]) // eslint-disable-line react-hooks/exhaustive-deps
   const series = useMemo(() => dailySeries(game, storeId).filter((p) => p.day >= period.fromDay && p.day <= period.toDay), [rev, storeId, period]) // eslint-disable-line react-hooks/exhaustive-deps
   const perStore = useMemo(
-    () => game.stores.map((st) => ({ st, s: summarize(game.ops, { ...period, storeId: st.id }) })),
+    () => game.stores.map((st) => ({ st, s: summarize(game.ops, { ...period, storeId: st.id }, game.archive) })),
     [rev, period], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const allChecks = [
     ...checks,
-    { label: 'Результат за период = движение денег + вывод владельцу − вложения из кармана − кредит', expected: rub(s.netCash + s.withdrawals - s.deposits - s.loanNet), actual: rub(s.result), ok: s.netCash + s.withdrawals - s.deposits - s.loanNet === s.result },
+    // проверка не по формуле, а по разным источникам: результат из журнала против кассы и кошелька из состояния игры
+    ...(period.fromDay <= 1 && period.toDay >= game.day && storeId === 'all'
+      ? [
+          {
+            label: 'Результат за всё время = касса − стартовые деньги + забрал владелец − вложил − долг',
+            expected: rub(game.cash - game.initialCash + s.withdrawals - s.deposits - game.loan),
+            actual: rub(s.result),
+            ok: Math.abs(game.cash - game.initialCash + s.withdrawals - s.deposits - game.loan - s.result) < 1e-6,
+          },
+        ]
+      : [
+          {
+            label: 'Результат за период = движение денег + вывод владельцу − вложения из кармана − кредит',
+            expected: rub(s.netCash + s.withdrawals - s.deposits - s.loanNet),
+            actual: rub(s.result),
+            ok: s.netCash + s.withdrawals - s.deposits - s.loanNet === s.result,
+          },
+        ]),
   ]
   const allOk = allChecks.every((c) => c.ok)
 
@@ -159,8 +177,8 @@ export function ReportTab({ game, rev }: { game: GameState; rev: number }) {
         <summary>Как считается результат</summary>
         <p>
           <b>Результат периода</b> считается денежным методом: всё, что пришло от продаж, минус всё, что ушло на закупки, аренду, зарплату, доставку и
-          расширение. Деньги, которые игрок забрал себе, сюда не входят — они не трата бизнеса, а распределение прибыли. Поэтому за всё время верно:
-          касса − стартовые 5 000 ₽ + забрал владелец = результат.
+          расширение, а также проценты по кредиту. Деньги, которые игрок забрал себе или вложил из кармана, и само тело кредита сюда не входят — это не
+          доход и не трата бизнеса. Поэтому за всё время верно: касса − стартовые 5 000 ₽ + забрал владелец − вложил из кармана − долг по кредиту = результат.
         </p>
         <p>
           <b>Валовая прибыль</b> — выручка минус себестоимость именно проданного товара (по средней цене закупки на момент продажи). Она не зависит

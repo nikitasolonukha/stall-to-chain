@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { STAGE_INFO } from './engine/catalog'
 import { WEEKDAYS, acceptDelivery, availableCash, deposit, endDay, fixedCosts, loanInterest, loanLimit, repayLoan, reserved, serveCustomer, takeLoan, weekdayIndex, withdraw } from './engine/engine'
-import { LOAN_RATE, RESERVE_DAYS } from './engine/catalog'
+import { LOAN_RATE, RESERVE_DAYS, stageRank } from './engine/catalog'
 import type { Customer, Delivery, GameState, OpSource, StageId } from './engine/types'
 import { UiIcon, type UiIconName } from './game/icons'
 import { daySummary, stageProgress, tickCard, type DaySummary } from './game/progress'
 import { music } from './game/music'
 import { TUTORIAL, Tutorial } from './game/Tutorial'
 import { DAY_END, DAY_START, WALK_MS, World, type Leaving } from './game/World'
-import { act, loadGame, newGame, useGame } from './store'
+import { act, loadGame, newGame, takeOverTab, useGame } from './store'
 import { AdaptationTab } from './ui/AdaptationTab'
 import { AutomationTab } from './ui/AutomationTab'
 import { describeOp, rub } from './ui/format'
@@ -29,7 +29,7 @@ const DOCK: { id: WinId; label: string; short?: string; icon: UiIconName; title:
   { id: 'sim', label: 'Перемотка', short: 'Вперёд', icon: 'ff', title: 'Перемотка: много дней сразу' },
 ]
 
-/** Игровых минут за реальную секунду на скорости ×1: день 8:00–22:00 длится 70 секунд */
+/** Игровых минут за реальную секунду на скорости ×1: день 8:00–22:00 (840 мин) длится 2 минуты */
 const MIN_PER_SEC = 7
 /** Сколько игровых минут продавец тратит на одного покупателя */
 const SERVICE_MIN = { stall: 11, shop: 4.5 }
@@ -59,7 +59,9 @@ function arrivalShare(t: number): number {
 }
 
 export default function App() {
-  const { game, rev, toasts, saveState, loaded } = useGame()
+  const { game, rev, toasts, saveState, loaded, stale } = useGame()
+  // после «Да/Нет» в «Заново» кнопки дока сдвигаются: второй клик двойного нажатия не должен попасть в соседнюю кнопку
+  const dockLock = useRef(0)
   const [storeId, setStoreId] = useState('s1')
   const [win, setWin] = useState<WinId | null>(() => (new URLSearchParams(location.search).get('win') as WinId) || null)
   const [running, setRunning] = useState(false)
@@ -122,7 +124,8 @@ export default function App() {
 
   useEffect(() => {
     if (!loaded) return
-    if (prevStage.current && prevStage.current !== game.stage) {
+    // окно «Новый уровень» только при росте: после «Заново» этап становится ниже, и праздновать нечего
+    if (prevStage.current && stageRank(game.stage) > stageRank(prevStage.current)) {
       setLevelUp(game.stage)
       setWin(null)
     }
@@ -143,7 +146,7 @@ export default function App() {
   // точка отсчёта шага: при повторном обучении старые продажи и поставки не засчитываются
   const tutBase = useRef({ ops: 0, deliveries: 0 })
   useEffect(() => {
-    tutBase.current = { ops: gameRef.current.ops.length, deliveries: gameRef.current.deliveries.length }
+    tutBase.current = { ops: gameRef.current.opsMade, deliveries: gameRef.current.deliveries.length }
   }, [tut])
   useEffect(() => {
     if (tut === null) return
@@ -170,7 +173,7 @@ export default function App() {
   )
 
   const serve = useCallback((sid: string, c: Customer, source: OpSource) => {
-    act((g) => serveCustomer(g, sid, c.id, source), { quiet: true })
+    act((g) => serveCustomer(g, sid, c.id, source), { quiet: true, now: source === 'player' })
     delete arrivedAt.current[c.id]
     const g = gameRef.current
     const op = g.ops[g.ops.length - 1]
@@ -190,7 +193,7 @@ export default function App() {
     const g = gameRef.current
     const day = g.day
     setRunning(false)
-    act((x) => endDay(x, 'sim'), { quiet: true })
+    act((x) => endDay(x, 'sim'), { quiet: true, now: true })
     setSummary(daySummary(gameRef.current, day))
   }, [])
 
@@ -208,7 +211,7 @@ export default function App() {
       for (const d of [...g.deliveries]) {
         if (d.status !== 'arrived') continue
         seen.current[d.id] ??= m
-        if (m - seen.current[d.id] >= AUTO_ACCEPT_MIN) act((x) => acceptDelivery(x, d.id, 'sim'), { quiet: true })
+        if (m - seen.current[d.id] >= AUTO_ACCEPT_MIN) act((x) => acceptDelivery(x, d.id, 'sim'), { quiet: true, now: false })
       }
       for (const st of g.stores) {
         const svc = SERVICE_MIN[st.kind]
@@ -434,27 +437,37 @@ export default function App() {
           <UiIcon name={musicOn ? 'music' : 'mute'} size={26} />
           <span>Музыка</span>
         </button>
-        <button className="dock-btn small" data-tut="help" onClick={() => { setWin(null); setTut(0) }} title="Показать обучение ещё раз">
+        <button className="dock-btn small" data-tut="help" onClick={() => { if (Date.now() - dockLock.current < 600) return; setWin(null); setTut(0) }} title="Показать обучение ещё раз">
           <UiIcon name="help" size={26} />
           <span>Обучение</span>
         </button>
         {confirmNew ? (
           <span className="dock-confirm">
             Начать заново?
-            <button className="gbtn red small" onClick={() => { newGame(); setStoreId('s1'); setConfirmNew(false); setRunning(false); if (localStorage.getItem(TUT_KEY) !== 'done') setTut(0) }}>
+            <button className="gbtn red small" onClick={() => { dockLock.current = Date.now(); newGame(); setStoreId('s1'); setConfirmNew(false); setRunning(false); if (localStorage.getItem(TUT_KEY) !== 'done') setTut(0) }}>
               Да
             </button>
-            <button className="gbtn small" onClick={() => setConfirmNew(false)}>
+            <button className="gbtn small" onClick={() => { dockLock.current = Date.now(); setConfirmNew(false) }}>
               Нет
             </button>
           </span>
         ) : (
-          <button className="dock-btn small" onClick={() => setConfirmNew(true)} title="Новая игра">
+          <button className="dock-btn small" onClick={() => { if (Date.now() - dockLock.current >= 600) setConfirmNew(true) }} title="Новая игра">
             <UiIcon name="restart" size={26} />
             <span>Заново</span>
           </button>
         )}
       </nav>
+
+      {stale && (
+        <div className="stale-cover" role="alertdialog" aria-modal="true" aria-labelledby="stale-title">
+          <div className="stale-card">
+            <h2 id="stale-title">Игра открыта в другой вкладке</h2>
+            <p>Чтобы две вкладки не затирали прогресс друг друга, играть можно только в одной. Здесь игра остановлена, всё сохранено.</p>
+            <button className="gbtn green" onClick={() => { setRunning(false); void takeOverTab() }}>Играть в этой вкладке</button>
+          </div>
+        </div>
+      )}
 
       {/* ───── окна ───── */}
       {win && winDef && (
@@ -490,7 +503,7 @@ export default function App() {
         </div>
       )}
 
-      {tutStep && !summary && !levelUp && (win === null || tutStep.inWin) && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} musicOn={musicOn} onMusic={() => setMusicOn(!musicOn)} />}
+      {tutStep && !summary && !levelUp && (win === null || tutStep.inWin) && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} musicOn={musicOn} onMusic={() => setMusicOn(!musicOn)} stage={game.stage} />}
 
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
@@ -595,7 +608,7 @@ function MoneyPopover({ game, tab, onTab, onClose }: { game: GameState; tab: Mon
               </button>
             )}
           </div>
-          {game.loan > 0 && (
+          {game.loan > 0 && free >= 1 && (
             <button className="linkish" type="button" onClick={() => run(() => act((g) => repayLoan(g, Math.min(game.loan, Math.floor(free)))))}>
               погасить сколько можно ({rub(Math.max(0, Math.min(game.loan, Math.floor(free))))})
             </button>

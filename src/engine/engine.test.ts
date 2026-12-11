@@ -96,7 +96,7 @@ describe('деньги владельца', () => {
     expect(r.ok).toBe(true)
     expect(g.ownerWallet).toBe(1000)
     expect(g.cash).toBe(4000)
-    const s = summarize(g.ops, { fromDay: 1, toDay: 999, storeId: 'all' })
+    const s = summarize(g.ops, { fromDay: 1, toDay: 999, storeId: 'all' }, g.archive)
     expect(s.withdrawals).toBe(1000)
     expect(s.result).toBe(0) // вывод денег не расход бизнеса
     expect(withdraw(g, 999999).ok).toBe(false)
@@ -121,16 +121,16 @@ describe('массовая симуляция и сверка', () => {
     simulateDays(g, 40)
     withdraw(g, 5000)
     allOk(g)
-    const before = g.ops.length
+    const before = g.opsMade
     const r = openStore(g)
     if (r.ok) {
       addRule(g, { name: 'Сеть', enabled: true, storeId: '*', productId: '*', trigger: { kind: 'cover_below', days: 2 }, action: { kind: 'cover', days: 3 } })
     }
     simulateDays(g, 30)
-    expect(g.ops.length).toBeGreaterThan(before)
+    expect(g.opsMade).toBeGreaterThan(before)
     allOk(g)
     // результат за всё время по формуле = движение денег + вывод владельцу
-    const s = summarize(g.ops, { fromDay: 1, toDay: g.day, storeId: 'all' })
+    const s = summarize(g.ops, { fromDay: 1, toDay: g.day, storeId: 'all' }, g.archive)
     expect(s.result).toBe(s.netCash + s.withdrawals)
     expect(g.cash + g.ownerWallet - g.initialCash).toBe(s.result)
   })

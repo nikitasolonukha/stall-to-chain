@@ -19,6 +19,7 @@ import {
   UPGRADE_SHOP,
   isUnlocked,
 } from './catalog'
+import { compactOps } from './reports'
 import { nextRandom, poisson, randInt } from './rng'
 import type {
   ActionResult,
@@ -42,6 +43,8 @@ import type {
 
 export const MAX_SIM_DAYS = 120
 const HISTORY_CAP = 3000
+/** Сколько последних дней журнал хранит подробно; старые сворачиваются в дневные итоги */
+export const JOURNAL_DAYS = 30
 const AUTOLOG_CAP = 3000
 const MESSAGES_CAP = 200
 export const ALPHA_MIN = 0.05
@@ -64,6 +67,9 @@ export function createGame(seed = 20261211): GameState {
     cash: START_CASH,
     ownerWallet: 0,
     loan: 0,
+    archive: [],
+    checkpoint: null,
+    opsMade: 0,
     stores: [],
     deliveries: [],
     ops: [],
@@ -77,7 +83,7 @@ export function createGame(seed = 20261211): GameState {
   }
   addStore(state, 'Ларёк у остановки', 'stall')
   beginDay(state)
-  pushMessage(state, 'info', 'Ларёк открыт. Склад пуст: закажите товар во вкладке «Товары», примите поставку и обслужите покупателей.')
+  pushMessage(state, 'info', 'Ларёк открыт. Склад пуст: закажите товар в окне «Склад», примите поставку и обслужите покупателей.')
   return state
 }
 
@@ -202,6 +208,7 @@ function recordOp(
   op: Omit<Operation, 'id' | 'day' | 'cashAfter'>,
 ): Operation {
   state.cash += op.amount
+  state.opsMade++
   const full: Operation = { ...op, id: newId(state), day: state.day, cashAfter: state.cash }
   state.ops.push(full)
   return full
@@ -299,6 +306,8 @@ export function endDay(state: GameState, source: OpSource = 'sim'): void {
   updateForecasts(state)
   runAutomation(state)
   notifyGrowth(state)
+  // журнал не растёт бесконечно: дни старше JOURNAL_DAYS сворачиваются в итоги, сверка продолжается с контрольной точки
+  compactOps(state, state.day - JOURNAL_DAYS)
   beginDay(state)
 }
 
@@ -315,21 +324,23 @@ function notifyGrowth(state: GameState): void {
 export function simulateDays(state: GameState, days: number): ActionResult {
   const n = Math.floor(days)
   if (!(n >= 1 && n <= MAX_SIM_DAYS)) return { ok: false, error: `Можно симулировать от 1 до ${MAX_SIM_DAYS} дней` }
-  const opsBefore = state.ops.length
+  if (state.cash < 0) {
+    return { ok: false, error: `Касса в минусе (${fmt(state.cash)} ₽): перемотка не запускается, иначе аренда и зарплата будут копить долг без продаж. Сначала пополните кассу через копилку — вложите свои деньги или возьмите кредит.` }
+  }
+  const opsBefore = state.opsMade
   const from = state.day
   let done = 0
   let stopped = ''
   for (let i = 0; i < n; i++) {
-    const wasNegative = state.cash < 0
     endDay(state, 'sim')
     done++
     // перемотка не проматывает банкротство: останавливаемся в первый вечер с минусом
-    if (state.cash < 0 && !wasNegative) {
+    if (state.cash < 0) {
       stopped = `Перемотка остановлена после дня ${state.day - 1}: касса ушла в минус (${fmt(state.cash)} ₽). Аренда и зарплата ${fmt(fixedCosts(state))} ₽ в день. Вложите деньги из кармана, возьмите кредит или снизьте закупки.`
       break
     }
   }
-  const created = state.ops.length - opsBefore
+  const created = state.opsMade - opsBefore
   pushMessage(state, stopped ? 'bad' : 'info', stopped || `Симуляция: дни ${from}–${state.day - 1}, создано ${created} операций.`)
   return { ok: true, message: stopped ? `Прошло ${done} из ${n} дн. — ${stopped}` : `Прошло ${n} дн., создано ${created} операций` }
 }
@@ -385,6 +396,7 @@ export interface OrderOptions {
   ruleIds?: string[]
   /** День прибытия; по умолчанию — сегодня (поставщик приезжает в тот же день) */
   arriveDay?: number
+  note?: string
 }
 
 export function placeOrder(state: GameState, storeId: string, lines: BasketItem[], opts: OrderOptions): ActionResult & { deliveryId?: number } {
@@ -419,6 +431,7 @@ export function placeOrder(state: GameState, storeId: string, lines: BasketItem[
     fee,
     source: opts.source,
     ruleIds: opts.ruleIds ?? [],
+    note: opts.note,
     status: arriveDay <= state.day ? 'arrived' : 'in_transit',
   }
   state.deliveries.push(d)
@@ -473,7 +486,7 @@ export function acceptDelivery(state: GameState, deliveryId: number, source: OpS
     amount: -cost,
     deliveryId: d.id,
     ruleIds: d.ruleIds.length ? d.ruleIds : undefined,
-    note: notes.length ? `Принято частично: ${notes.join('; ')}` : d.source === 'auto' ? 'Заказ по правилу автоматизации' : undefined,
+    note: notes.length ? `Принято частично: ${notes.join('; ')}` : d.note ?? (d.source === 'auto' ? 'Заказ по правилу автоматизации' : undefined),
   })
   expense(state, d.storeId, 'delivery', d.fee, `Доставка поставки №${d.id}`, { deliveryId: d.id, source })
   if (notes.length) pushMessage(state, 'warn', `Поставка №${d.id} принята частично: ${notes.join('; ')}`)
@@ -489,11 +502,17 @@ export function cancelDelivery(state: GameState, deliveryId: number): ActionResu
 
 // ───────────────────────── деньги владельца, цены ─────────────────────────
 
+/** Почему свободных денег меньше, чем в кассе: минус в кассе или деньги отложены под заказанные поставки */
+function notEnough(state: GameState, head: string): string {
+  if (state.cash <= 0) return `${head}: касса в минусе (${fmt(state.cash)} ₽)`
+  return `${head}: остальное нужно на оплату заказанных поставок`
+}
+
 export function withdraw(state: GameState, amount: number): ActionResult {
   const a = Math.floor(amount)
   if (!(a > 0)) return { ok: false, error: 'Сумма должна быть больше нуля' }
   const avail = availableCash(state)
-  if (a > avail) return { ok: false, error: `Можно забрать не больше ${fmt(Math.max(0, avail))} ₽: остальное нужно на оплату заказанных поставок` }
+  if (a > avail) return { ok: false, error: notEnough(state, `Можно забрать не больше ${fmt(Math.max(0, avail))} ₽`) }
   state.ownerWallet += a
   recordOp(state, { type: 'withdrawal', storeId: null, source: 'player', lines: [], amount: -a, ownerDelta: a, note: 'Владелец забрал деньги себе' })
   return { ok: true, message: `${fmt(a)} ₽ переведено владельцу` }
@@ -528,7 +547,7 @@ export function repayLoan(state: GameState, amount: number): ActionResult {
   const a = Math.floor(Math.min(amount, state.loan))
   if (!(a > 0)) return { ok: false, error: state.loan > 0 ? 'Сумма должна быть больше нуля' : 'Долга нет' }
   const avail = availableCash(state)
-  if (a > avail) return { ok: false, error: `Свободно только ${fmt(Math.max(0, avail))} ₽: остальное нужно на оплату заказанных поставок` }
+  if (a > avail) return { ok: false, error: notEnough(state, `Свободно только ${fmt(Math.max(0, avail))} ₽`) }
   state.loan -= a
   recordOp(state, { type: 'loan', storeId: null, source: 'player', lines: [], amount: -a, loanDelta: -a, note: 'Погашение кредита' })
   return { ok: true, message: state.loan ? `Погашено ${fmt(a)} ₽, осталось ${fmt(state.loan)} ₽` : 'Кредит погашен полностью' }
@@ -632,20 +651,21 @@ export function openStoreChecks(state: GameState): Check[] {
 /** Стартовый завоз новой точки на 2 дня по прогнозу: иначе она открывается с пустыми полками */
 function starterStock(state: GameState, store: StoreState): number {
   const fee = KIND_CONFIG[store.kind].deliveryFee
-  let budget = availableCash(state) - fee - RESERVE_DAYS * fixedCosts(state)
-  const lines: BasketItem[] = []
-  for (const p of availableProducts(state)) {
-    let qty = Math.min(capacity(store), Math.ceil(forecastOf(state, store.id, p.id).value * 2))
-    const uc = unitCost(state, p.id)
-    qty = Math.max(0, Math.min(qty, Math.floor(budget / uc)))
-    if (!qty) continue
-    budget -= qty * uc
-    lines.push({ productId: p.id, qty })
-  }
+  const budget = availableCash(state) - fee - RESERVE_DAYS * fixedCosts(state)
+  const want = availableProducts(state).map((p) => ({
+    productId: p.id,
+    qty: Math.min(capacity(store), Math.ceil(forecastOf(state, store.id, p.id).value * 2)),
+    uc: unitCost(state, p.id),
+  }))
+  const total = want.reduce((s, w) => s + w.qty * w.uc, 0)
+  if (budget <= 0 || total <= 0) return 0
+  // если денег не хватает на всё, урезаем все товары поровну, а не набираем по порядку каталога
+  const k = Math.min(1, budget / total)
+  const lines: BasketItem[] = want.map((w) => ({ productId: w.productId, qty: Math.floor(w.qty * k) })).filter((l) => l.qty > 0)
   if (!lines.length) return 0
-  const r = placeOrder(state, store.id, lines, { source: 'auto', arriveDay: state.day })
+  const r = placeOrder(state, store.id, lines, { source: 'system', arriveDay: state.day, note: 'Стартовый завоз новой точки на 2 дня по прогнозу' })
   if (!r.ok) return 0
-  acceptDelivery(state, r.deliveryId!, 'auto')
+  acceptDelivery(state, r.deliveryId!, 'system')
   return lines.reduce((s, l) => s + l.qty, 0)
 }
 
@@ -654,13 +674,14 @@ export function openStore(state: GameState): ActionResult & { storeId?: string }
   if (failed.length) return { ok: false, error: `Не выполнено: ${failed.map((c) => c.label.toLowerCase()).join(', ')}` }
   const name = nextStoreName(state)!
   recordOp(state, { type: 'investment', storeId: null, source: 'player', lines: [], amount: -OPEN_STORE.cost, category: 'open_store', note: `Открытие точки: ${name}` })
-  const store = addStore(state, name, 'shop')
-  store.queue = generateQueue(state, store)
-  const starter = starterStock(state, store)
+  // этап сети ставим до завоза: в него входят товары сети и скидка поставщика
   const first = state.stage !== 'chain'
   state.stage = 'chain'
   state.stageDays.chain ??= state.day
-  pushMessage(state, 'good', `${name} открыт. ${first ? 'Теперь это сеть: поставщик даёт скидку 8%, доступны правила на всю сеть. ' : ''}Склад новой точки пуст.`)
+  const store = addStore(state, name, 'shop')
+  store.queue = generateQueue(state, store)
+  const starter = starterStock(state, store)
+  pushMessage(state, 'good', `${name} открыт. ${first ? 'Теперь это сеть: поставщик даёт скидку 8%, доступны правила на всю сеть. ' : ''}${starter ? `Стартовый завоз ${starter} шт. уже на полках.` : 'Склад новой точки пуст: на завоз не хватило денег.'}`)
   return { ok: true, storeId: store.id, message: `${name} открыт${starter ? `, стартовый завоз ${starter} шт. уже на полках` : ''}` }
 }
 

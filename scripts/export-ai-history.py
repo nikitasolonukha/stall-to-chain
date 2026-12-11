@@ -27,8 +27,25 @@ EMAIL = re.compile(r'[\w.+-]+@[\w-]+\.[\w.]+')
 REMINDER = re.compile(r'<system-reminder[^>]*>.*?</system-reminder[^>]*>', re.S)
 
 
+AGENT_MSG = re.compile(r'<agent-message[^>]*>(.*?)</agent-message>', re.S)
+TASK_NOTE = re.compile(r'<task-notification>.*?</task-notification>', re.S)
+
+
+def agent_report(text: str) -> str | None:
+    """Сообщение субагента: оставляем только сам отчёт, без служебной обёртки харнесса."""
+    m = AGENT_MSG.search(text)
+    if not m:
+        return None
+    body = m.group(1)
+    if 'The report follows:' in body:
+        body = body.split('The report follows:', 1)[1]
+    lines = [l[2:] if l.startswith('  ') else l for l in body.strip('\n').split('\n')]
+    return '\n'.join(lines).strip()
+
+
 def scrub(text: str) -> str:
     text = REMINDER.sub('', text)
+    text = TASK_NOTE.sub('', text)
     # Листинги личных папок не нужны для понимания работы — скрываем целиком
     if 'LastWriteTime' in text or any(h and h in text for h in HIDE):
         return '[список файлов личной папки скрыт]'
@@ -89,7 +106,10 @@ def result_text(content) -> str:
 out = ['# История работы с AI', '',
        'Claude Code, модель Claude Opus 5.5, один диалог. Порядок исходный. '
        'Служебные вставки и рассуждения модели не выгружены, длинные файлы и выводы обрезаны, '
-       'личные данные заменены плейсхолдерами. Субагент test-runner (прогон тестов) показан вызовом и итогом.', '']
+       'личные данные заменены плейсхолдерами. Субагенты (прогоны тестов, независимые ревью, хаос-тест) '
+       'показаны вызовом и отчётом под заголовком «Отчёт субагента», без служебной обёртки. '
+       'Когда диалог становился длинным, инструмент сжимал старую часть: в выгрузке это видно как сообщение-резюме, '
+       'а все исходные сообщения до него сохранены полностью.', '']
 names = {}
 for line in open(src, encoding='utf8'):
     d = json.loads(line)
@@ -97,6 +117,11 @@ for line in open(src, encoding='utf8'):
     msg = d.get('message') or {}
     content = msg.get('content')
     if t == 'user':
+        raw = content if isinstance(content, str) else ''.join(c.get('text', '') for c in content or [] if c.get('type') == 'text')
+        rep = agent_report(raw)
+        if rep is not None:
+            out += ['### Отчёт субагента', '', scrub(rep), '']
+            continue
         if isinstance(content, str):
             text = scrub(content).strip()
             if text:

@@ -83,7 +83,7 @@ test('основной сценарий: поставка, продажа, пр�
   // 6. Сверка итогов
   await openWin(page, 'Отчёт')
   await expect(page.getByText('расхождение')).toHaveCount(0)
-  await expect(page.getByText('сходится', { exact: true })).toHaveCount(7)
+  await expect(page.getByText('сходится', { exact: true })).toHaveCount(8)
   await shot(page, '07-report')
   await closeWin(page)
 
@@ -255,7 +255,7 @@ test('деньги: касса ушла в минус, перемотка ост
   await page.locator('[data-tut="owner"]').click()
   await openWin(page, 'Отчёт')
   await expect(page.getByText('расхождение')).toHaveCount(0)
-  await expect(page.getByText('сходится', { exact: true })).toHaveCount(7)
+  await expect(page.getByText('сходится', { exact: true })).toHaveCount(8)
   await expect(page.locator('.tile', { hasText: 'Вложил из кармана' })).toBeVisible()
   await closeWin(page)
 })

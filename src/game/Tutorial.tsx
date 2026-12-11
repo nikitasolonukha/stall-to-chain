@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { GameState } from '../engine/types'
+import type { GameState, StageId } from '../engine/types'
 import { Mascot, UiIcon } from './icons'
 
 /** Что знает обучение о текущем положении дел */
@@ -15,8 +15,9 @@ export interface TutCtx {
 export interface TutStep {
   /** CSS-селектор подсвечиваемого объекта; без него пузырь висит сверху по центру */
   target?: string
-  title: string
-  text: string
+  /** Строка или функция от этапа: обучение можно запустить и в магазине, и в сети */
+  title: string | ((stage: StageId) => string)
+  text: string | ((stage: StageId) => string)
   /** Шаг выполнен, когда условие стало верным (игрок что-то сделал). Без условия — кнопка «Дальше» */
   done?: (c: TutCtx) => boolean
   /** Выполнить шаг кликом по подсвеченному объекту */
@@ -31,13 +32,20 @@ export interface TutStep {
   inWin?: boolean
 }
 
-const hasPlayerOp = (c: TutCtx, type: string) => c.game.ops.slice(c.opsAtStart).some((o) => o.source === 'player' && o.type === type)
+// opsAtStart — счётчик созданных операций на старте обучения (журнал сворачивается, поэтому не индекс)
+const hasPlayerOp = (c: TutCtx, type: string) => {
+  const fresh = c.game.opsMade - c.opsAtStart
+  return fresh > 0 && c.game.ops.slice(-fresh).some((o) => o.source === 'player' && o.type === type)
+}
 
 export const TUTORIAL: TutStep[] = [
   {
     target: '.world-box',
-    title: 'Это ваш ларёк',
-    text: 'Здесь вы торгуете. К прилавку подходят покупатели, на полках виден товар. У вас 5 000 ₽ и пустые полки. Пройдём первый день вместе.',
+    title: (st) => (st === 'stall' ? 'Это ваш ларёк' : st === 'shop' ? 'Это ваш магазин' : 'Это точка вашей сети'),
+    text: (st) =>
+      st === 'stall'
+        ? 'Здесь вы торгуете. К прилавку подходят покупатели, на полках виден товар. Если это новая игра, у вас 5 000 ₽ и пустые полки. Пройдём первый день вместе.'
+        : 'Здесь вы торгуете. К прилавку подходят покупатели, на полках виден товар. Повторим, где что находится, на вашей текущей игре.',
     pause: true,
   },
   {
@@ -55,7 +63,10 @@ export const TUTORIAL: TutStep[] = [
   {
     target: '[data-tut="level"]',
     title: 'Уровень',
-    text: 'Полоса показывает путь до магазина. Она растёт от выручки, дней работы и свободных денег. Заполнится — можно расти.',
+    text: (st) =>
+      st === 'chain'
+        ? 'Полоса показывает, сколько точек в сети и когда можно открыть следующую. Она растёт от прибыли, дней работы и свободных денег.'
+        : `Полоса показывает путь до ${st === 'stall' ? 'магазина' : 'сети'}. Она растёт от выручки, дней работы и свободных денег. Заполнится — можно расти.`,
     pause: true,
   },
   {
@@ -210,7 +221,9 @@ function useTargetRect(selector: string | undefined): Rect | null {
   return rect
 }
 
-export function Tutorial({ step, index, total, onNext, onSkip, musicOn, onMusic }: { step: TutStep; index: number; total: number; onNext: () => void; onSkip: () => void; musicOn: boolean; onMusic: () => void }) {
+export function Tutorial({ step, index, total, onNext, onSkip, musicOn, onMusic, stage }: { step: TutStep; index: number; total: number; onNext: () => void; onSkip: () => void; musicOn: boolean; onMusic: () => void; stage: StageId }) {
+  const title = typeof step.title === 'function' ? step.title(stage) : step.title
+  const text = typeof step.text === 'function' ? step.text(stage) : step.text
   const rect = useTargetRect(step.target)
   const bubble = useRef<HTMLDivElement>(null)
   const [bh, setBh] = useState(160)
@@ -273,21 +286,21 @@ export function Tutorial({ step, index, total, onNext, onSkip, musicOn, onMusic 
       ) : (
         step.pause && <div className="tut-dim" style={{ inset: 0 }} />
       )}
-      <div className="tut-bubble" ref={bubble} style={{ left: pos.left, top: pos.top, width: bw }} role="dialog" aria-label={`Обучение: ${step.title}`}>
+      <div className="tut-bubble" ref={bubble} style={{ left: pos.left, top: pos.top, width: bw }} role="dialog" aria-label={`Обучение: ${title}`}>
         <div className="tut-head">
           <Mascot size={46} />
           <div>
             <span className="tut-count">
               Обучение · {index + 1} из {total}
             </span>
-            <b>{step.title}</b>
+            <b>{title}</b>
           </div>
           {/* панель под затемнением, поэтому музыку можно выключить прямо отсюда */}
           <button className="tut-music" onClick={onMusic} aria-pressed={musicOn} title={musicOn ? 'Выключить музыку (M)' : 'Включить музыку (M)'} aria-label="Музыка">
             <UiIcon name={musicOn ? 'music' : 'mute'} size={22} />
           </button>
         </div>
-        <p>{!rect && step.waiting ? step.waiting : step.text}</p>
+        <p>{!rect && step.waiting ? step.waiting : text}</p>
         <div className="tut-actions">
           <button className="tut-skip" onClick={onSkip}>
             Пропустить обучение

@@ -3,7 +3,7 @@
 // значит ни одна операция не потерялась и не посчитана дважды.
 
 import { PRODUCT_BY_ID } from './catalog'
-import type { ExpenseCategory, GameState, Operation, OpSource, OpType } from './types'
+import type { ArchiveDay, DaySums, ExpenseCategory, GameState, Operation, OpSource, OpType } from './types'
 
 export interface PeriodFilter {
   fromDay: number
@@ -43,11 +43,10 @@ export function inPeriod(op: Operation, f: PeriodFilter): boolean {
   return true
 }
 
-export function summarize(ops: Operation[], f: PeriodFilter): Summary {
-  const s: Summary = {
+export function emptySums(): DaySums {
+  return {
     revenue: 0,
     cogs: 0,
-    gross: 0,
     purchases: 0,
     expenses: { rent: 0, salary: 0, delivery: 0, upgrade: 0, open_store: 0, interest: 0 },
     opex: 0,
@@ -55,7 +54,6 @@ export function summarize(ops: Operation[], f: PeriodFilter): Summary {
     withdrawals: 0,
     deposits: 0,
     loanNet: 0,
-    result: 0,
     netCash: 0,
     salesCount: 0,
     missedCount: 0,
@@ -64,50 +62,101 @@ export function summarize(ops: Operation[], f: PeriodFilter): Summary {
     unitsReceived: 0,
     opsCount: 0,
   }
-  for (const op of ops) {
-    if (!inPeriod(op, f)) continue
-    s.opsCount++
-    s.netCash += op.amount
-    switch (op.type) {
-      case 'sale':
-        s.salesCount++
-        s.revenue += op.amount
-        for (const l of op.lines) {
-          s.unitsSold += -l.qty
-          s.cogs += -l.qty * (l.unitCost ?? 0)
-        }
-        break
-      case 'missed':
-        s.missedCount++
-        break
-      case 'purchase':
-        s.purchases += -op.amount
-        for (const l of op.lines) s.unitsReceived += l.qty
-        break
-      case 'expense':
-        s.expenses[op.category!] += -op.amount
-        s.opex += -op.amount
-        break
-      case 'investment':
-        s.expenses[op.category!] += -op.amount
-        s.investments += -op.amount
-        break
-      case 'withdrawal':
-        s.withdrawals += -op.amount
-        break
-      case 'deposit':
-        s.deposits += op.amount
-        break
-      case 'loan':
-        s.loanNet += op.amount
-        break
-    }
-    if (op.missed) for (const m of op.missed) s.unitsMissed += m.qty
+}
+
+/** Добавить одну операцию к итогам */
+export function addOp(s: DaySums, op: Operation): void {
+  s.opsCount++
+  s.netCash += op.amount
+  switch (op.type) {
+    case 'sale':
+      s.salesCount++
+      s.revenue += op.amount
+      for (const l of op.lines) {
+        s.unitsSold += -l.qty
+        s.cogs += -l.qty * (l.unitCost ?? 0)
+      }
+      break
+    case 'missed':
+      s.missedCount++
+      break
+    case 'purchase':
+      s.purchases += -op.amount
+      for (const l of op.lines) s.unitsReceived += l.qty
+      break
+    case 'expense':
+      s.expenses[op.category!] += -op.amount
+      s.opex += -op.amount
+      break
+    case 'investment':
+      s.expenses[op.category!] += -op.amount
+      s.investments += -op.amount
+      break
+    case 'withdrawal':
+      s.withdrawals += -op.amount
+      break
+    case 'deposit':
+      s.deposits += op.amount
+      break
+    case 'loan':
+      s.loanNet += op.amount
+      break
   }
+  if (op.missed) for (const m of op.missed) s.unitsMissed += m.qty
+}
+
+function addSums(s: DaySums, a: DaySums): void {
+  for (const k of Object.keys(a) as (keyof DaySums)[]) {
+    if (k === 'expenses') for (const c of Object.keys(a.expenses) as ExpenseCategory[]) s.expenses[c] += a.expenses[c] ?? 0
+    else (s[k] as number) += a[k] as number
+  }
+}
+
+/** Итоги периода: свёрнутые дни из архива плюс подробные операции журнала */
+export function summarize(ops: Operation[], f: PeriodFilter, archive: ArchiveDay[] = []): Summary {
+  const base = emptySums()
+  for (const d of archive) {
+    if (d.day < f.fromDay || d.day > f.toDay) continue
+    for (const [sid, sums] of Object.entries(d.byStore)) {
+      if (f.storeId !== 'all' && sid !== f.storeId) continue
+      addSums(base, sums)
+    }
+  }
+  for (const op of ops) if (inPeriod(op, f)) addOp(base, op)
+  const s: Summary = { ...base, gross: 0, result: 0 }
   s.cogs = Math.round(s.cogs)
   s.gross = s.revenue - s.cogs
   s.result = s.revenue - s.purchases - s.opex - s.investments
   return s
+}
+
+/** Свернуть дни журнала до cutoffDay включительно в дневные итоги и сдвинуть контрольную точку */
+export function compactOps(state: GameState, cutoffDay: number): number {
+  let k = 0
+  while (k < state.ops.length && state.ops[k].day <= cutoffDay) k++
+  if (!k) return 0
+  const cp = state.checkpoint ?? { day: 0, cash: state.initialCash, owner: 0, loan: 0, revenue: 0, stock: {}, ops: 0 }
+  let cur: ArchiveDay | null = null
+  for (let i = 0; i < k; i++) {
+    const op = state.ops[i]
+    if (!cur || cur.day !== op.day) {
+      cur = { day: op.day, cashEnd: op.cashAfter, byStore: {} }
+      state.archive.push(cur)
+    }
+    cur.cashEnd = op.cashAfter
+    const key = op.storeId ?? ''
+    addOp((cur.byStore[key] ??= emptySums()), op)
+    cp.day = op.day
+    cp.cash = op.cashAfter
+    cp.owner += op.ownerDelta ?? 0
+    cp.loan += op.loanDelta ?? 0
+    if (op.type === 'sale') cp.revenue += op.amount
+    if (op.storeId) for (const l of op.lines) cp.stock[`${op.storeId}|${l.productId}`] = (cp.stock[`${op.storeId}|${l.productId}`] ?? 0) + l.qty
+  }
+  cp.ops += k
+  state.checkpoint = cp
+  state.ops.splice(0, k)
+  return k
 }
 
 export interface ReconcileRow {
@@ -120,12 +169,15 @@ export interface ReconcileRow {
 /** Полная сверка состояния с журналом операций. */
 export function reconcile(state: GameState): ReconcileRow[] {
   const rows: ReconcileRow[] = []
-  let sum = 0
-  let owner = 0
-  let loan = 0
+  const cp = state.checkpoint
+  // свёрнутые дни: их итоги должны сойтись с контрольной точкой, с которой продолжается журнал
+  const archiveNet = state.archive.reduce((t, d) => t + Object.values(d.byStore).reduce((x, s) => x + s.netCash, 0), 0)
+  let sum = archiveNet
+  let owner = cp?.owner ?? 0
+  let loan = cp?.loan ?? 0
   let chainOk = true
-  let prev = state.initialCash
-  let revenue = 0
+  let prev = cp?.cash ?? state.initialCash
+  let revenue = cp?.revenue ?? 0
   for (const op of state.ops) {
     sum += op.amount
     owner += op.ownerDelta ?? 0
@@ -134,6 +186,12 @@ export function reconcile(state: GameState): ReconcileRow[] {
     prev = op.cashAfter
     if (op.type === 'sale') revenue += op.amount
   }
+  rows.push({
+    label: 'Архив старых дней: стартовые деньги + итоги свёрнутых дней = касса контрольной точки',
+    expected: cp ? money(state.initialCash + archiveNet) : 'архива пока нет',
+    actual: cp ? money(cp.cash) : 'архива пока нет',
+    ok: !cp || Math.abs(state.initialCash + archiveNet - cp.cash) < 1e-6,
+  })
   rows.push({ label: 'Касса = стартовые деньги + сумма всех операций', expected: money(state.initialCash + sum), actual: money(state.cash), ok: Math.abs(state.initialCash + sum - state.cash) < 1e-6 })
   rows.push({ label: 'В каждой операции «касса после» = предыдущая + сумма', expected: 'без разрывов', actual: chainOk ? 'без разрывов' : 'есть разрыв', ok: chainOk })
   rows.push({ label: 'Кошелёк владельца = выводы − вложения из кармана', expected: money(owner), actual: money(state.ownerWallet), ok: Math.abs(owner - state.ownerWallet) < 1e-6 })
@@ -141,7 +199,7 @@ export function reconcile(state: GameState): ReconcileRow[] {
   rows.push({ label: 'Выручка для условий развития = сумма продаж', expected: money(revenue), actual: money(state.totals.revenue), ok: Math.abs(revenue - state.totals.revenue) < 1e-6 })
 
   // Остатки: поставки (+) и продажи (−) по каждому магазину и товару
-  const fromOps: Record<string, number> = {}
+  const fromOps: Record<string, number> = { ...(cp?.stock ?? {}) }
   for (const op of state.ops) {
     if (!op.storeId) continue
     for (const l of op.lines) {
@@ -213,7 +271,16 @@ export interface DayPoint {
 
 export function dailySeries(state: GameState, storeId = 'all'): DayPoint[] {
   const map = new Map<number, DayPoint>()
-  let cash = state.initialCash
+  for (const d of state.archive) {
+    const p: DayPoint = { day: d.day, revenue: 0, result: 0, cashEnd: d.cashEnd }
+    for (const [sid, sums] of Object.entries(d.byStore)) {
+      if (storeId !== 'all' && sid !== storeId) continue
+      p.revenue += sums.revenue
+      p.result += sums.revenue - sums.purchases - sums.opex - sums.investments
+    }
+    map.set(d.day, p)
+  }
+  let cash = state.checkpoint?.cash ?? state.initialCash
   for (const op of state.ops) {
     let p = map.get(op.day)
     if (!p) {

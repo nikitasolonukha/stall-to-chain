@@ -3,10 +3,15 @@
 
 import { del, get, set } from 'idb-keyval'
 import { useSyncExternalStore } from 'react'
-import { createGame } from './engine/engine'
+import { createGame, JOURNAL_DAYS } from './engine/engine'
+import { compactOps } from './engine/reports'
 import type { ActionResult, GameState } from './engine/types'
 
 const KEY = 'stall-to-chain:v1'
+// Запасная копия при закрытии вкладки: запись в IndexedDB браузер может оборвать при уходе со страницы,
+// а localStorage пишется синхронно. Время последней удачной записи в IndexedDB — чтобы выбрать более свежую копию.
+const PENDING_KEY = 'stall-to-chain:pending'
+const SAVED_AT_KEY = 'stall-to-chain:saved-at'
 
 export interface Toast {
   id: number
@@ -21,9 +26,47 @@ interface Snapshot {
   toasts: Toast[]
   saveState: 'idle' | 'saving' | 'saved' | 'error'
   loaded: boolean
+  /** Игру открыли в другой вкладке: эта больше не сохраняет, чтобы не затереть чужой прогресс */
+  stale: boolean
 }
 
-let snap: Snapshot = { game: createGame(), rev: 0, toasts: [], saveState: 'idle', loaded: false }
+let snap: Snapshot = { game: createGame(), rev: 0, toasts: [], saveState: 'idle', loaded: false, stale: false }
+
+// Несколько вкладок: новая вкладка просит старые досохраниться и замолчать, потом читает сохранение
+const TAB = Math.random().toString(36).slice(2)
+const chan = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('stall-to-chain') : null
+let flushedWaiter: (() => void) | null = null
+chan?.addEventListener('message', async (e: MessageEvent<{ type: string; tab: string }>) => {
+  const m = e.data
+  if (!m || m.tab === TAB) return
+  if (m.type === 'hello') {
+    if (!snap.stale) await saveNow()
+    emit({ stale: true })
+    clearTimeout(saveTimer)
+    chan.postMessage({ type: 'flushed', tab: TAB })
+  } else if (m.type === 'flushed') flushedWaiter?.()
+})
+
+function announceTab(): Promise<void> {
+  if (!chan) return Promise.resolve()
+  return new Promise((resolve) => {
+    const t = setTimeout(done, 600)
+    function done() {
+      clearTimeout(t)
+      flushedWaiter = null
+      resolve()
+    }
+    flushedWaiter = done
+    chan.postMessage({ type: 'hello', tab: TAB })
+  })
+}
+
+/** «Играть здесь» в устаревшей вкладке: забрать игру себе с последним сохранением */
+export async function takeOverTab() {
+  await announceTab()
+  emit({ stale: false, loaded: false })
+  await loadGame(true)
+}
 const listeners = new Set<() => void>()
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let toastId = 1
@@ -43,11 +86,27 @@ export function useGame(): Snapshot {
   )
 }
 
-export async function loadGame(): Promise<void> {
+export async function loadGame(skipAnnounce = false): Promise<void> {
+  if (!skipAnnounce) await announceTab()
   try {
-    const saved = (await get(KEY)) as GameState | undefined
+    let saved = (await get(KEY)) as GameState | undefined
+    try {
+      const raw = localStorage.getItem(PENDING_KEY)
+      if (raw) {
+        const pending = JSON.parse(raw) as { t: number; game: GameState }
+        if (pending.t > Number(localStorage.getItem(SAVED_AT_KEY) ?? 0)) saved = pending.game
+      }
+    } catch {
+      // повреждённая запасная копия — просто берём основное сохранение
+    }
     if (saved && saved.schema === 1) {
-      saved.loan ??= 0 // сохранения до появления кредита
+      // сохранения старых версий: кредита и архива журнала ещё не было
+      saved.loan ??= 0
+      saved.archive ??= []
+      saved.checkpoint ??= null
+      saved.opsMade ??= saved.ops.length
+      // огромный журнал старого сохранения сразу сворачиваем, иначе оно перестанет помещаться в IndexedDB
+      compactOps(saved, saved.day - 1 - JOURNAL_DAYS)
       emit({ game: saved, rev: snap.rev + 1, loaded: true, saveState: 'saved' })
       return
     }
@@ -62,44 +121,79 @@ export async function loadGame(): Promise<void> {
 // Сохраняем не позже чем через 3 с после первого несохранённого изменения:
 // на ×4 продажи идут чаще 400 мс, и чистый debounce не сохранял бы до паузы.
 let dirtySince = 0
-function scheduleSave() {
+function scheduleSave(immediate = false) {
+  if (snap.stale) return
+  if (immediate) {
+    clearTimeout(saveTimer)
+    dirtySince = Date.now()
+    saveTimer = setTimeout(saveNow, 0)
+    emit({ saveState: 'saving' })
+    return
+  }
   clearTimeout(saveTimer)
   emit({ saveState: 'saving' })
   const now = Date.now()
   if (!dirtySince) dirtySince = now
   const wait = Math.max(0, Math.min(400, dirtySince + 3000 - now))
-  saveTimer = setTimeout(async () => {
-    dirtySince = 0
+  saveTimer = setTimeout(saveNow, wait)
+}
+
+async function saveNow() {
+  clearTimeout(saveTimer)
+  if (snap.stale || !snap.loaded) return
+  dirtySince = 0
+  try {
+    await set(KEY, snap.game)
+    localStorage.setItem(SAVED_AT_KEY, String(Date.now()))
+    localStorage.removeItem(PENDING_KEY)
+    emit({ saveState: 'saved' })
+  } catch (e) {
+    console.error(e)
+    emit({ saveState: 'error' })
+    toast('bad', 'Не удалось сохранить игру. Не закрывайте вкладку, попробуйте ещё раз через несколько секунд.')
+  }
+}
+
+// Вкладку закрывают или прячут: досохраняем сразу, не дожидаясь таймера
+if (typeof window !== 'undefined') {
+  const flush = () => {
+    if (snap.stale || !snap.loaded || !(dirtySince || snap.saveState === 'saving')) return
     try {
-      await set(KEY, snap.game)
-      emit({ saveState: 'saved' })
-    } catch (e) {
-      console.error(e)
-      emit({ saveState: 'error' })
+      localStorage.setItem(PENDING_KEY, JSON.stringify({ t: Date.now(), game: snap.game }))
+    } catch {
+      // не влезло в localStorage (очень большая игра) — остаётся обычная запись ниже
     }
-  }, wait)
+    void saveNow()
+  }
+  window.addEventListener('pagehide', flush)
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush())
 }
 
 export function toast(kind: Toast['kind'], text: string) {
   const t = { id: toastId++, kind, text }
-  emit({ toasts: [...snap.toasts.slice(-3), t] })
+  // на телефоне больше двух сообщений закрывают шапку окна
+  const keep = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 640px)').matches ? 1 : 3
+  emit({ toasts: [...snap.toasts.slice(-keep), t] })
   setTimeout(() => emit({ toasts: snap.toasts.filter((x) => x.id !== t.id) }), kind === 'bad' ? 7000 : 4000)
 }
 
 /** Выполнить действие движка, показать результат и сохранить. */
-export function act(fn: (g: GameState) => ActionResult | void, opts: { quiet?: boolean } = {}): ActionResult | void {
+/** quiet — без сообщения; now — сохранить сразу (по умолчанию: действия игрока), false — с задержкой (тики дня) */
+export function act(fn: (g: GameState) => ActionResult | void, opts: { quiet?: boolean; now?: boolean } = {}): ActionResult | void {
+  if (snap.stale) return { ok: false, error: 'Игра открыта в другой вкладке' }
   const res = fn(snap.game)
   emit({ rev: snap.rev + 1 })
   if (res && !opts.quiet) {
     if (res.ok && res.message) toast('good', res.message)
     if (!res.ok) toast('bad', res.error)
   }
-  scheduleSave()
+  scheduleSave(opts.now ?? true)
   return res
 }
 
 export async function newGame(seed?: number) {
   await del(KEY).catch(() => undefined)
+  localStorage.removeItem(PENDING_KEY)
   emit({ game: createGame(seed ?? (Date.now() % 1_000_000_000)), rev: snap.rev + 1 })
   scheduleSave()
   toast('info', 'Новая игра: ларёк, 5 000 ₽ и пустой склад')

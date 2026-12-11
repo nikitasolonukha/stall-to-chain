@@ -61,7 +61,7 @@ describe('деньги: минус в кассе и выход из него', (
     const d = placeOrder(g, 's1', [{ productId: 'water', qty: 10 }], { source: 'player' })
     expect(d.ok).toBe(true)
     acceptDelivery(g, d.deliveryId!, 'player')
-    const s = summarize(g.ops, { fromDay: 1, toDay: g.day, storeId: 'all' })
+    const s = summarize(g.ops, { fromDay: 1, toDay: g.day, storeId: 'all' }, g.archive)
     expect(s.deposits).toBe(3000)
     expect(s.revenue).toBe(0)
     expect(s.result).toBe(s.netCash + s.withdrawals - s.deposits - s.loanNet)
@@ -84,7 +84,7 @@ describe('деньги: минус в кассе и выход из него', (
     expect(repayLoan(g, 99999).ok).toBe(true) // гасится не больше долга
     expect(g.loan).toBe(0)
     expect(repayLoan(g, 1).ok).toBe(false)
-    const s = summarize(g.ops, { fromDay: 1, toDay: g.day, storeId: 'all' })
+    const s = summarize(g.ops, { fromDay: 1, toDay: g.day, storeId: 'all' }, g.archive)
     expect(s.loanNet).toBe(0)
     expect(s.expenses.interest).toBe(50)
     expect(s.result).toBe(s.netCash + s.withdrawals - s.deposits - s.loanNet)
@@ -117,7 +117,7 @@ describe('цены', () => {
       const d = placeOrder(g, 's1', ['water', 'bread', 'milk', 'chips', 'gum'].map((productId) => ({ productId, qty: 20 })), { source: 'player' })
       acceptDelivery(g, d.deliveryId!, 'player')
       simulateDays(g, 30)
-      return summarize(g.ops, { fromDay: 1, toDay: g.day, storeId: 'all' }).result
+      return summarize(g.ops, { fromDay: 1, toDay: g.day, storeId: 'all' }, g.archive).result
     }
     expect(run(2)).toBeLessThan(run(1))
   })

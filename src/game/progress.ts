@@ -46,7 +46,7 @@ export interface DaySummary {
 }
 
 export function daySummary(g: GameState, day: number): DaySummary {
-  const s = summarize(g.ops, { fromDay: day, toDay: day, storeId: 'all' })
+  const s = summarize(g.ops, { fromDay: day, toDay: day, storeId: 'all' }, g.archive)
   const missed: Record<string, number> = {}
   for (const op of g.ops) {
     if (op.day !== day || !op.missed) continue

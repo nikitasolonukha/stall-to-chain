@@ -83,7 +83,7 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
   const [aspect, setAspect] = useState(1)
   useEffect(() => {
     const el = svgRef.current
-    if (!narrow || !el) return
+    if (!el) return
     const ro = new ResizeObserver(([e]) => {
       if (e.contentRect.height > 0) setAspect(e.contentRect.width / e.contentRect.height)
     })
@@ -93,8 +93,11 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
   const nW = isShop ? 940 : 840
   const nH = Math.max(560, nW / aspect)
   const top = narrow ? 560 - nH : 0
+  // Широкий и низкий экран (ноутбук 1366×768): не срезаем верх с вывеской, а показываем больше улицы по бокам
+  const wideW = 560 * aspect
+  const viewBox = narrow ? `0 ${top} ${nW} ${nH}` : wideW > 1200 ? `${600 - wideW / 2} 0 ${wideW} 560` : '0 0 1200 560'
   return (
-    <svg className="world" ref={svgRef} viewBox={narrow ? `0 ${top} ${nW} ${nH}` : "0 0 1200 560"} preserveAspectRatio={narrow ? "xMinYMax slice" : "xMidYMax slice"} role="img" aria-label={`${store.name}, ${Math.floor(minute / 60)}:${String(Math.floor(minute % 60)).padStart(2, '0')}. Ждут ${waiting.length} покупателей`}>
+    <svg className="world" ref={svgRef} viewBox={viewBox} preserveAspectRatio={narrow ? 'xMinYMax slice' : 'xMidYMax slice'} role="img" aria-label={`${store.name}, ${Math.floor(minute / 60)}:${String(Math.floor(minute % 60)).padStart(2, '0')}. Ждут ${waiting.length} покупателей`}>
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor={skyTop} />
@@ -107,7 +110,7 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
       </defs>
 
       {/* небо и солнце */}
-      <rect x="0" y={top} width="1200" height={380 - top} fill="url(#sky)" />
+      <rect x="-2000" y={top} width="5200" height={380 - top} fill="url(#sky)" />
       {t < 0.93 ? <circle cx={sunX} cy={sunY} r="34" fill="#ffd54a" opacity="0.95" /> : <circle cx={1040} cy={90} r="26" fill="#f2e3a0" />}
       <g className="clouds">
         <Cloud x={160} y={80} s={1} />
@@ -132,13 +135,13 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
       </g>
 
       {/* тротуар и дорога */}
-      <rect x="0" y="372" width="1200" height="12" fill="#b9a98c" />
-      <rect x="0" y="384" width="1200" height="76" fill="#d9ccb0" />
+      <rect x="-2000" y="372" width="5200" height="12" fill="#b9a98c" />
+      <rect x="-2000" y="384" width="5200" height="76" fill="#d9ccb0" />
       {Array.from({ length: 25 }, (_, i) => (
         <line key={i} x1={i * 50} y1="384" x2={i * 50 - 20} y2="460" stroke="#c7b896" strokeWidth="2" />
       ))}
-      <rect x="0" y="460" width="1200" height="10" fill="#9a9184" />
-      <rect x="0" y="470" width="1200" height="90" fill="#5b5f66" />
+      <rect x="-2000" y="460" width="5200" height="10" fill="#9a9184" />
+      <rect x="-2000" y="470" width="5200" height="90" fill="#5b5f66" />
       {Array.from({ length: 12 }, (_, i) => (
         <rect key={i} x={i * 110 + 20} y="512" width="60" height="6" fill="#e9e3cf" opacity="0.8" />
       ))}
@@ -250,7 +253,7 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
         </text>
       )}
 
-      <rect x="0" y={top} width="1200" height={560 - top} fill="#1b2550" opacity={dusk} pointerEvents="none" />
+      <rect x="-2000" y={top} width="5200" height={560 - top} fill="#1b2550" opacity={dusk} pointerEvents="none" />
       {lampsOn && (
         <g pointerEvents="none">
           <circle cx="250" cy="290" r="70" fill="url(#lamp)" />

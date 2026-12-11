@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { availableProducts } from '../engine/engine'
+import { PRODUCTS } from '../engine/catalog'
+import { availableProducts, JOURNAL_DAYS } from '../engine/engine'
 import { filterOps, type OpFilter } from '../engine/reports'
 import type { GameState, Operation, OpSource, OpType } from '../engine/types'
 import { ProductIcon, UiIcon, type UiIconName } from '../game/icons'
@@ -40,6 +41,8 @@ export function OpsTab({ game, rev }: { game: GameState; rev: number }) {
   // Состояние меняется на месте, поэтому пересчёт привязан к номеру ревизии
   const found = useMemo(() => filterOps(game.ops, f), [rev, f]) // eslint-disable-line react-hooks/exhaustive-deps
   const totals = useMemo(() => {
+    const q = f.search.trim().toLowerCase()
+    const productHit = !!q && PRODUCTS.some((p) => p.name.toLowerCase().includes(q))
     let money = 0
     let unitsIn = 0
     let unitsOut = 0
@@ -47,12 +50,14 @@ export function OpsTab({ game, rev }: { game: GameState; rev: number }) {
       money += op.amount
       for (const l of op.lines) {
         if (f.productId !== 'all' && l.productId !== f.productId) continue
+        // при поиске по названию товара считаем только его строки, а не весь чек
+        if (q && productHit && !pname(l.productId).toLowerCase().includes(q)) continue
         if (l.qty > 0) unitsIn += l.qty
         else unitsOut += -l.qty
       }
     }
     return { money, unitsIn, unitsOut }
-  }, [found, f.productId])
+  }, [found, f.productId, f.search])
 
   const pages = Math.max(1, Math.ceil(found.length / PAGE))
   const cur = Math.min(page, pages - 1)
@@ -71,7 +76,7 @@ export function OpsTab({ game, rev }: { game: GameState; rev: number }) {
       </Advisor>
 
       <div className="tiles three">
-        <Tile icon={<UiIcon name="book" size={32} />} label="Найдено записей" value={found.length.toLocaleString('ru-RU')} hint={`из ${game.ops.length.toLocaleString('ru-RU')}`} />
+        <Tile icon={<UiIcon name="book" size={32} />} label="Найдено записей" value={found.length.toLocaleString('ru-RU')} hint={`из ${game.ops.length.toLocaleString("ru-RU")} за последние ${JOURNAL_DAYS} дн.${game.opsMade > game.ops.length ? ` (всего за игру ${game.opsMade.toLocaleString("ru-RU")}, старые дни свёрнуты в итоги отчёта)` : ""}`} />
         <Tile icon={<UiIcon name="coin" size={32} />} label="Движение денег" value={signed(totals.money)} tone={totals.money >= 0 ? 'pos' : 'neg'} />
         <Tile icon={<UiIcon name="box" size={32} />} label="Товар" value={`+${totals.unitsIn} / −${totals.unitsOut} шт.`} hint="пришло / ушло" />
       </div>
@@ -241,7 +246,8 @@ function Receipt({ op, storeName, open, onToggle }: { op: Operation; storeName: 
               {l.unitCost !== undefined && `, себестоимость ${rub(l.unitCost)}`}; остаток {l.stockAfter - l.qty} → {l.stockAfter}
             </div>
           ))}
-          {op.ownerDelta && <div>Кошелёк владельца: +{rub(op.ownerDelta)}</div>}
+          {op.ownerDelta ? <div>Кошелёк владельца: {signed(op.ownerDelta)}</div> : null}
+          {op.loanDelta ? <div>Долг по кредиту: {signed(op.loanDelta)}</div> : null}
           {op.ruleIds && <div>Создано правилами: {op.ruleIds.join(', ')}</div>}
           {op.deliveryId && <div>Поставка №{op.deliveryId}</div>}
           {op.note && <div>{op.note}</div>}

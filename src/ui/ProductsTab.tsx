@@ -196,7 +196,13 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
                       max={hi}
                       defaultValue={price}
                       aria-label={`Цена ${p.name}`}
-                      onBlur={(e) => Number(e.target.value) !== price && changePrice(p.id, Number(e.target.value))}
+                      onBlur={(e) => {
+                        const el = e.currentTarget
+                        const v = Number(el.value)
+                        if (el.value.trim() !== '' && v !== price) changePrice(p.id, v)
+                        // неверный ввод (−5, 1e12, пусто) не остаётся в поле: показываем действующую цену
+                        el.value = String(price)
+                      }}
                       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
                     />
                     <button onClick={() => changePrice(p.id, price + 1, true)} disabled={price >= hi} aria-label={`Дороже ${p.name}`}>
@@ -213,7 +219,11 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
                     <button onClick={() => bump(p.id, -10)} aria-label={`Меньше ${p.name}`}>
                       −
                     </button>
-                    <input type="number" min={0} max={cap} placeholder="0" value={q} aria-label={`Заказать ${p.name}`} onChange={(e) => setOrder({ ...order, [p.id]: e.target.value })} />
+                    <input type="number" min={0} max={cap} placeholder="0" value={q} aria-label={`Заказать ${p.name}`} onChange={(e) => {
+                      // только целые штуки и не больше, чем влезет на склад
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 6)
+                      setOrder({ ...order, [p.id]: digits === '' ? '' : String(Math.min(cap, Number(digits))) })
+                    }} />
                     <button onClick={() => bump(p.id, 10)} aria-label={`Больше ${p.name}`}>
                       +
                     </button>
