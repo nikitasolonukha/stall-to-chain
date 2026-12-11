@@ -19368,7 +19368,7 @@ Shell cwd was reset to C:\Users\user
 **Bash** — Find remaining personal-data hit
 
 ```bash
-cd /c/dev/stall-to-chain && grep -ni "никита\|user\|email\|@gmail" docs/ai-history.md | cut -c1-220
+cd /c/dev/stall-to-chain && grep -ni "user\|user\|email\|@gmail" docs/ai-history.md | cut -c1-220
 ```
 
 <details><summary>Результат</summary>
@@ -19398,3 +19398,829 @@ Shell cwd was reset to C:\Users\user
 ```
 
 </details>
+
+[список файлов личной папки скрыт]
+
+<details><summary>Результат</summary>
+
+```
+0
+docs/ai-history.md: 5702 строк
+1
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+**Bash** — Locate remaining hit
+
+```bash
+cd /c/dev/stall-to-chain && grep -ni "user\|user\|email\|@gmail" docs/ai-history.md | cut -c1-250
+```
+
+<details><summary>Результат</summary>
+
+```
+19371:cd /c/dev/stall-to-chain && grep -ni "user\|user\|email\|@gmail" docs/ai-history.md | cut -c1-220
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+**Bash** — README note, show changes
+
+```bash
+cd /c/dev/stall-to-chain && python -X utf8 - <<'EOF'
+p='README.md'
+s=open(p,encoding='utf8').read()
+a="личные данные (имя пользователя в путях, почта) скрипт заменяет плейсхолдерами."
+assert a in s
+s=s.replace(a,"личные данные (имя пользователя в путях, почта, логин) скрипт заменяет плейсхолдерами, а служебные идентификаторы (сессии, агенты, команда Vercel, временные папки) и ссылки на чужие документы Google — метками вроде `<id агента>` и `<ссылка на документ Google скрыта>`. Сам диалог не переписывается.")
+open(p,'w',encoding='utf8').write(s)
+EOF
+git status --short | head -30
+```
+
+<details><summary>Результат</summary>
+
+```
+M README.md
+ M docs/ai-history.md
+ M docs/screenshots/00-tutorial.png
+ M docs/screenshots/01-start.png
+ M docs/screenshots/03-truck.png
+ M docs/screenshots/04-day-running.png
+ M docs/screenshots/05-day-summary.png
+ M docs/screenshots/06-automation.png
+ M docs/screenshots/07-report.png
+ M docs/screenshots/08-operations.png
+ M docs/screenshots/09-adaptation.png
+ M docs/screenshots/10-level-up.png
+ M docs/screenshots/11-chain-shop.png
+ M docs/screenshots/12-chain-report.png
+ M docs/screenshots/13-mobile.png
+ M docs/screenshots/14-mobile-stock.png
+ M docs/screenshots/15-money.png
+ M e2e/scenario.spec.ts
+ M package-lock.json
+ M package.json
+ M scripts/export-ai-history.py
+ M src/App.tsx
+ M src/engine/engine.ts
+ M src/engine/journal.test.ts
+ M src/engine/reports.ts
+ M src/engine/types.ts
+ M src/index.css
+ M src/store.ts
+ M src/ui/GrowthTab.tsx
+ M src/ui/OpsTab.tsx
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+**Agent** (test-runner) — Run npm run check
+
+```
+In C:\dev\stall-to-chain run `npm run check` (vitest unit tests, then tsc+vite build, then Playwright e2e on port 4179 which rewrites docs/screenshots). Allow up to 10 minutes. Report: unit tests passed/failed count and test files, build status, every e2e test with pass/fail, and for failures the file, test name and first error lines. Do not edit files. Afterwards make sure no `vite preview --port 4179` process is left (kill only that one).
+```
+
+<details><summary>Результат</summary>
+
+```
+Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)
+agentId: <id агента> (internal ID - do not mention to user. Use SendMessage with to: '<id агента>', summary: '<5-10 word recap>' to continue this agent.)
+The agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.
+Do not duplicate this agent's work — avoid working with the same files or topics it is using.
+output_file: C:\Users\user\AppData\Local\Temp\claude\<id>\<id сессии>\tasks\<id агента>.output
+Do NOT Read or tail this file via the shell tool — it is the full subagent JSONL transcript and reading it will overflow your context. If the user asks for progress, say the agent is still running; you'll get a completion notification.
+```
+
+</details>
+
+**Write** `C:\Users\user\AppData\Local\Temp\claude\s\<id>\scratchpad\verify\full.cjs` (194 строк)
+
+```
+// Полный сценарий «Как проверить» в браузере: node full.cjs <width> <height>
+const { chromium } = require('C:/dev/stall-to-chain/node_modules/playwright')
+const W = Number(process.argv[2] || 1366)
+const H = Number(process.argv[3] || 900)
+const URL = 'http://localhost:4194/'
+const SHOTS = 'C:/Users/user/AppData/Local/Temp/claude/s/<id>/scratchpad/verify/'
+const results = []
+const step = (name, ok, info = '') => {
+  results.push({ name, ok, info })
+  console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}${info ? ' — ' + info : ''}`)
+}
+const G = (p) => p.evaluate(() => window.__game())
+
+;(async () => {
+  const browser = await chromium.launch()
+  const ctx = await browser.newContext({ viewport: { width: W, height: H }, isMobile: W < 500, hasTouch: W < 500 })
+  await ctx.addInitScript(() => localStorage.setItem('stall-to-chain:tutorial', 'done'))
+  const page = await ctx.newPage()
+  const er
+… (обрезано, всего 10697 символов)
+```
+
+**Bash** — Check selectors for reset and chips
+
+```bash
+cd /c/dev/stall-to-chain && grep -n "Сбросить\|confirm" src/ui/AdaptationTab.tsx | head; grep -n "export function Chips" -A8 src/ui/kit.tsx | grep -n "radiogroup\|aria-label"
+```
+
+<details><summary>Результат</summary>
+
+```
+11:  const [confirm, setConfirm] = useState(false)
+51:          {confirm ? (
+69:              <UiIcon name="restart" size={20} /> Сбросить адаптацию
+3:45-    <div className="chips" role="radiogroup" aria-label={label}>
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+**Bash** — Read reset confirm buttons
+
+```bash
+cd /c/dev/stall-to-chain && sed -n 50,66p src/ui/AdaptationTab.tsx
+```
+
+<details><summary>Результат</summary>
+
+```
+<div className="reset-box">
+          {confirm ? (
+            <div className="row-actions">
+              <span className="small">Забыть всё выученное и вернуть α = 0,3?</span>
+              <button
+                className="gbtn red"
+                onClick={() => {
+                  act((g) => resetAdaptation(g))
+                  setConfirm(false)
+                }}
+              >
+                Да, сбросить
+              </button>
+              <button className="gbtn" onClick={() => setConfirm(false)}>
+                Нет
+              </button>
+            </div>
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+### Claude
+
+Селекторы совпадают. Жду результат `npm run check`.
+
+### Отчёт субагента
+
+npm run check in C:\dev\stall-to-chain finished with exit code 0. All three stages passed.
+
+Unit tests (vitest): 6 of 6 test files passed, 33 of 33 tests passed. Failures: none.
+
+Build (tsc -b && vite build): passed, 42 modules transformed, built in 220 ms. Output in C:\dev\stall-to-chain\dist.
+
+E2E (playwright, file e2e\scenario.spec.ts): 7 of 7 passed.
+1. PASS основной сценарий: поставка, продажа, правило, поток операций, сверка, адаптация, развитие, сохранение (line 26)
+2. PASS обучение для новичка (line 185)
+3. PASS узкий экран (line 228)
+4. PASS деньги: касса ушла в минус, перемотка остановилась, владелец вложил свои, кредит (line 247)
+5. PASS архив чеков: после 35+ дней и перезагрузки чек первого дня находится, касса и остатки сходятся (line 290)
+6. PASS клавиатура в окнах: фокус внутри, Tab по кругу, Escape и возврат на кнопку (line 365)
+7. PASS после перезагрузки время и скорость восстанавливаются, игра на паузе (line 394)
+
+The e2e run was expected to rewrite docs/screenshots. I did not edit any files in the project myself.
+
+Cleanup: no vite preview process on port 4179 is left. A netstat check showed no LISTENING socket on 4179 (only TIME_WAIT entries), and no node process with "preview" in its command line. Nothing was killed.
+
+### Claude
+
+`npm run check` зелёный: 33 юнит-теста, сборка, 7 из 7 e2e. Запускаю полный сценарий в браузере на компьютере и на 390×844.
+
+**Bash** — Full scenario on desktop
+
+```bash
+cd /c/dev/stall-to-chain && (npx vite preview --port 4194 --strictPort > /c/Users/user/AppData/Local/Temp/claude/s/<id>/scratchpad/prev4194.log 2>&1 &); sleep 3; cd /c/Users/user/AppData/Local/Temp/claude/s/<id>/scratchpad/verify && node full.cjs 1366 900 2>&1 | tail -25
+```
+
+<details><summary>Результат</summary>
+
+```
+FAIL поставка принята кликом по грузовику — касса 5000→3250 (-150), вода 40, батон 30
+OK   реальная оплаченная продажа кликом, точная дельта кассы и остатков — касса 3250→3337 (+87), строки water -1 по 45, остаток 39; bread -1 по 42, остаток 29
+OK   правило добавлено — Пополнение под прогноз
+OK   перемотка 30 дней — день 31, операций за перемотку 1979
+OK   роботы заказывали, причины в журнале — заказов 118, пропусков 2
+OK   фильтр по товару: суммы целых чеков и строк разделены — Найдено записей 805 за всю игру 1 983; в памяти последние 30 дн., раньше — в архиве | Сумма целых чеков −32 266 ₽ все товары в найденных чеках | Строки: Батон +14 616 ₽ только этот товар: продажи − закупки | Штук: Батон +952 / −892 шт. пришло / ушло
+OK   фильтр по типу «Продажа» + товар — карточек на странице 40
+FAIL чек первого дня из архива — ; чеков 40
+OK   сверка в отчёте — сходится 8, расхождений 0
+OK   магазин и сеть — этап chain, точек 2, день 38, магазин с дня 31, сеть с дня 38
+OK   новая точка со стартовым завозом — Магазин «На Садовой»: 358 шт.
+OK   прогноз изменился по данным, потом сброшен — изменилось прогнозов 9, после сброса все справочные: true, прошлые операции не тронуты
+OK   перезагрузка:
+… (обрезано, всего 1417 символов)
+```
+
+</details>
+
+**Bash** — Fix script checks, rerun desktop
+
+```bash
+python -X utf8 - <<'EOF'
+p='full.cjs'
+s=open(p,encoding='utf8').read()
+def rep(a,b):
+    global s
+    assert a in s, a[:60]; s=s.replace(a,b,1)
+rep("""    const pur = g.ops[g.ops.length - 1]
+    step('поставка принята кликом по грузовику', pur.type === 'purchase' && g.cash - before.cash === pur.amount && g.stores[0].stock.water === 40 && g.stores[0].stock.bread === 30, `касса ${before.cash}→${g.cash} (${pur.amount}), вода ${g.stores[0].stock.water}, батон ${g.stores[0].stock.bread}`)""","""    const newOps = g.ops.slice(-(g.opsMade - before.opsMade))
+    const pur = newOps.find((o) => o.type === 'purchase')
+    const fee = newOps.find((o) => o.type === 'expense' && o.category === 'delivery')
+    step('поставка принята кликом по грузовику', !!pur && g.cash - before.cash === newOps.reduce((t, o) => t + o.amount, 0) && g.cash - before.cash === -(40 * 22 + 30 * 24 + 150) && g.stores[0].stock
+… (обрезано, всего 2377 символов)
+```
+
+<details><summary>Результат</summary>
+
+```
+OK   поставка принята кликом по грузовику — касса 5000→3250: товар -1600, доставка -150; вода 40, батон 30
+OK   реальная оплаченная продажа кликом, точная дельта кассы и остатков — касса 3250→3337 (+87), строки water -1 по 45, остаток 39; bread -1 по 42, остаток 29
+OK   правило добавлено — Пополнение под прогноз
+OK   перемотка 30 дней — день 31, операций за перемотку 1979
+OK   роботы заказывали, причины в журнале — заказов 118, пропусков 2
+OK   фильтр по товару: суммы целых чеков и строк разделены — Найдено записей 805 за всю игру 1 983; в памяти последние 30 дн., раньше — в архиве | Сумма целых чеков −32 266 ₽ все товары в найденных чеках | Строки: Батон +14 616 ₽ только этот товар: продажи − закупки | Штук: Батон +952 / −892 шт. пришло / ушло
+OK   фильтр по типу «Продажа» + товар — карточек на странице 40
+OK   сверка в отчёте — сходится 8, расхождений 0
+OK   магазин и сеть — этап chain, точек 2, день 38, магазин с дня 31, сеть с дня 38
+OK   новая точка со стартовым завозом — Магазин «На Садовой»: 358 шт.
+OK   чек первого дня из архива — Из архива загружены дни 1–1.; чеков 40; Расход: аренда №136 · день 1 · Магазин у остановки · система −500 ₽ касса 5 405 ₽ Касса до: 5 905 ₽ → пос
+… (обрезано, всего 1599 символов)
+```
+
+</details>
+
+**Bash** — Full scenario at 390x844
+
+```bash
+node full.cjs 390 844 2>&1 | tail -20
+```
+
+<details><summary>Результат</summary>
+
+```
+OK   поставка принята кликом по грузовику — касса 5000→3250: товар -1600, доставка -150; вода 40, батон 30
+FAIL сценарий не дошёл до конца — Error: locator.click: Element is outside of the viewport
+OK   ошибок в консоли нет
+ИТОГ 390x844: 2/3
+```
+
+</details>
+
+### Claude
+
+На телефоне клик по покупателю упал: «элемент вне экрана». Разбираюсь, игра это или скрипт.
+
+**Write** `C:\Users\user\AppData\Local\Temp\claude\s\<id>\scratchpad\verify\probe390.cjs` (22 строк)
+
+```
+const { chromium } = require('C:/dev/stall-to-chain/node_modules/playwright')
+;(async () => {
+  const b = await chromium.launch()
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  await ctx.addInitScript(() => localStorage.setItem('stall-to-chain:tutorial', 'done'))
+  const p = await ctx.newPage()
+  await p.goto('http://localhost:4194/')
+  await p.waitForFunction(() => window.__game && document.querySelector('.world'))
+  await p.getByRole('button', { name: 'Играть' }).click()
+  for (let i = 0; i < 8; i++) {
+    await p.waitForTimeout(1500)
+    const info = await p.evaluate(() => ({
+      vw: innerWidth,
+      sx: scrollX,
+      svg: (() => { const r = document.querySelector('.world').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)] })(),
+      cust: [...document.querySelectorAll('.customer')].map((e) => 
+… (обрезано, всего 1205 символов)
+```
+
+**Bash** — Probe customer positions on phone
+
+```bash
+node probe390.cjs
+```
+
+<details><summary>Результат</summary>
+
+```
+{"vw":390,"sx":0,"svg":[10,380],"cust":[[318,345,479]]}
+{"vw":390,"sx":0,"svg":[10,380],"cust":[[373,420,452]]}
+{"vw":390,"sx":0,"svg":[10,380],"cust":[[286,332,452]]}
+{"vw":390,"sx":0,"svg":[10,380],"cust":[[340,386,452]]}
+{"vw":390,"sx":0,"svg":[10,380],"cust":[]}
+{"vw":390,"sx":0,"svg":[10,380],"cust":[[305,352,452]]}
+{"vw":390,"sx":0,"svg":[10,380],"cust":[[380,406,452]]}
+{"vw":390,"sx":0,"svg":[10,380],"cust":[[295,321,452]]}
+```
+
+</details>
+
+**Bash** — Rerun phone scenario
+
+```bash
+python -X utf8 - <<'EOF'
+p='full.cjs'
+s=open(p,encoding='utf8').read()
+a="""      const c2 = page.locator('.customer').first()
+      if (!(await c2.count())) {"""
+assert a in s
+s=s.replace(a,"""      // нажимаем на того, кто уже целиком на экране (новые выходят из-за правого края)
+      const idx = await page.evaluate(() => [...document.querySelectorAll('.customer')].findIndex((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.width > 0 }))
+      const c2 = page.locator('.customer').nth(Math.max(0, idx))
+      if (idx < 0) {""")
+open(p,'w',encoding='utf8').write(s)
+EOF
+node full.cjs 390 844 2>&1 | tail -20
+```
+
+<details><summary>Результат</summary>
+
+```
+OK   поставка принята кликом по грузовику — касса 5000→3250: товар -1600, доставка -150; вода 40, батон 30
+OK   реальная оплаченная продажа кликом, точная дельта кассы и остатков — касса 3904→3949 (+45), строки water -1 по 45, остаток 31
+OK   правило добавлено — Пополнение под прогноз
+OK   перемотка 30 дней — день 31, операций за перемотку 1963
+OK   роботы заказывали, причины в журнале — заказов 118, пропусков 2
+OK   фильтр по товару: суммы целых чеков и строк разделены — Найдено записей 805 за всю игру 1 983; в памяти последние 30 дн., раньше — в архиве | Сумма целых чеков −32 266 ₽ все товары в найденных чеках | Строки: Батон +14 616 ₽ только этот товар: продажи − закупки | Штук: Батон +952 / −892 шт. пришло / ушло
+OK   фильтр по типу «Продажа» + товар — карточек на странице 40
+OK   сверка в отчёте — сходится 8, расхождений 0
+OK   магазин и сеть — этап chain, точек 2, день 38, магазин с дня 31, сеть с дня 38
+OK   новая точка со стартовым завозом — Магазин «На Садовой»: 358 шт.
+OK   чек первого дня из архива — Из архива загружены дни 1–1.; чеков 40; Расход: аренда №136 · день 1 · Магазин у остановки · система −500 ₽ касса 5 405 ₽ Касса до: 5 905 ₽ → после: 5 405 ₽ Аренда, день 1
+O
+… (обрезано, всего 1570 символов)
+```
+
+</details>
+
+### Claude
+
+Оба браузерных прогона: 16 из 16. Смотрю снимки с телефона.
+
+**Read** `C:\Users\user\AppData\Local\Temp\claude\s\<id>\scratchpad\verify\full_390_archive.png`
+
+<details><summary>Результат</summary>
+
+```
+[изображение: скриншот, который инструмент посмотрел]
+```
+
+</details>
+
+**Read** `C:\dev\stall-to-chain\docs\screenshots\16-archive.png`
+
+<details><summary>Результат</summary>
+
+```
+[изображение: скриншот, который инструмент посмотрел]
+```
+
+</details>
+
+**Bash** — Keep only changed-UI screenshots
+
+```bash
+cd /c/dev/stall-to-chain && git checkout -- docs/screenshots/00-tutorial.png docs/screenshots/01-start.png docs/screenshots/03-truck.png docs/screenshots/04-day-running.png docs/screenshots/05-day-summary.png docs/screenshots/07-report.png docs/screenshots/09-adaptation.png docs/screenshots/11-chain-shop.png docs/screenshots/12-chain-report.png docs/screenshots/13-mobile.png docs/screenshots/14-mobile-stock.png && git status --short docs/screenshots
+```
+
+<details><summary>Результат</summary>
+
+```
+M docs/screenshots/06-automation.png
+ M docs/screenshots/08-operations.png
+ M docs/screenshots/10-level-up.png
+ M docs/screenshots/15-money.png
+?? docs/screenshots/16-archive.png
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+**Read** `C:\dev\stall-to-chain\docs\screenshots\10-level-up.png`
+
+<details><summary>Результат</summary>
+
+```
+[изображение: скриншот, который инструмент посмотрел]
+```
+
+</details>
+
+**Read** `C:\dev\stall-to-chain\docs\screenshots\15-money.png`
+
+<details><summary>Результат</summary>
+
+```
+[изображение: скриншот, который инструмент посмотрел]
+```
+
+</details>
+
+**Bash** — Find level-up screenshot step
+
+```bash
+cd /c/dev/stall-to-chain && grep -n "10-level-up" -B4 e2e/scenario.spec.ts
+```
+
+<details><summary>Результат</summary>
+
+```
+141-  // 10. Развитие: магазин, затем сеть
+142-  await openWin(page, 'Развитие')
+143-  await page.getByRole('button', { name: /Перестроить/ }).click()
+144-  await expect(page.getByRole('dialog', { name: 'Новый уровень' })).toBeVisible()
+145:  await shot(page, '10-level-up')
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+**Bash** — Wait for animation before level-up shot
+
+```bash
+cd /c/dev/stall-to-chain && python -X utf8 - <<'EOF'
+p='e2e/scenario.spec.ts'
+s=open(p,encoding='utf8').read()
+a="""  await expect(page.getByRole('dialog', { name: 'Новый уровень' })).toBeVisible()
+  await shot(page, '10-level-up')"""
+assert a in s
+s=s.replace(a,"""  await expect(page.getByRole('dialog', { name: 'Новый уровень' })).toBeVisible()
+  // окно появляется с анимацией: снимаем, когда она закончилась
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || (a.effect?.getTiming().iterations ?? 1) === Infinity))
+  await shot(page, '10-level-up')""")
+open(p,'w',encoding='utf8').write(s)
+EOF
+npx playwright test -g "основной" 2>&1 | tail -3
+```
+
+<details><summary>Результат</summary>
+
+```
+[WebServer]   }
+Error: Process from config.webServer was not able to start. Exit code: 1
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+**Bash** — Check which preview servers are running
+
+```bash
+netstat -ano | grep -E ":(4179|4194) .*LISTEN"; powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { \$_.CommandLine -match 'preview' } | Select-Object ProcessId,CommandLine | Format-List"
+```
+
+<details><summary>Результат</summary>
+
+```
+TCP    [::1]:4194             [::]:0                 LISTENING       12948
+
+
+ProcessId   : 15392
+CommandLine : "C:\Program Files\nodejs\node.exe" C:\Users\�����\AppData\Roaming\npm/node_modules/npm/bin/npx-cli.js vi
+              te preview --port 4194 --strictPort
+
+ProcessId   : 12948
+CommandLine : "node"   "C:\dev\stall-to-chain\node_modules\.bin\\..\vite\bin\vite.js" preview --port 4194 --strictPort
+```
+
+</details>
+
+**Bash** — See webServer error
+
+```bash
+cd /c/dev/stall-to-chain && npx playwright test -g "основной" 2>&1 | grep -v "^\s*$" | head -20
+```
+
+<details><summary>Результат</summary>
+
+```
+[WebServer] error when starting preview server:
+[WebServer]   Plugin: vite:command-lock
+[WebServer]   Error: Found another Vite preview process for this project at http://localhost:4194/ (PID 12948).
+[WebServer]   Pass --bypass-lock to bypass this check.
+[WebServer]       at scanCommandLocks (file:///C:/dev/stall-to-chain/node_modules/vite/dist/node/cli.js:741:9)
+[WebServer]       at async Object.publish (file:///C:/dev/stall-to-chain/node_modules/vite/dist/node/cli.js:808:4)
+[WebServer]       at async BasicMinimalPluginContext.configureServer (file:///C:/dev/stall-to-chain/node_modules/vite/dist/node/cli.js:852:3)
+[WebServer]       at async preview (file:///C:/dev/stall-to-chain/node_modules/vite/dist/node/chunks/node.js:36258:91)
+[WebServer]       at async CAC.<anonymous> (file:///C:/dev/stall-to-chain/node_modules/vite/dist/node/cli.js:1066:18) {
+[WebServer]     plugin: 'vite:command-lock',
+[WebServer]     hook: 'configurePreviewServer'
+[WebServer]   }
+Error: Process from config.webServer was not able to start. Exit code: 1
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+### Claude
+
+Мой preview на 4194 мешает e2e: Vite не даёт запустить второй сервер на одном проекте. Гашу его.
+
+**Bash** — Stop my preview, rerun main e2e
+
+```bash
+powershell -NoProfile -Command "Stop-Process -Id 12948,15392 -Force"; cd /c/dev/stall-to-chain && npx playwright test -g "основной" 2>&1 | tail -3
+```
+
+**Read** `C:\dev\stall-to-chain\docs\screenshots\10-level-up.png`
+
+<details><summary>Результат</summary>
+
+```
+✓  1 e2e\scenario.spec.ts:26:1 › основной сценарий: поставка, продажа, правило, поток операций, сверка, адаптация, развитие, сохранение (20.5s)
+
+  1 passed (24.0s)
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+<details><summary>Результат</summary>
+
+```
+[изображение: скриншот, который инструмент посмотрел]
+```
+
+</details>
+
+**Bash** — Restore unchanged screenshots, commit locally
+
+```bash
+cd /c/dev/stall-to-chain && git checkout -- docs/screenshots/00-tutorial.png docs/screenshots/01-start.png docs/screenshots/02-stock-window.png docs/screenshots/03-truck.png docs/screenshots/04-day-running.png docs/screenshots/05-day-summary.png docs/screenshots/07-report.png docs/screenshots/09-adaptation.png docs/screenshots/11-chain-shop.png docs/screenshots/12-chain-report.png docs/screenshots/13-mobile.png docs/screenshots/14-mobile-stock.png 2>&1; git status --short docs/screenshots; rm -rf test-results; git add -A && git commit -q -m "Архив чеков в IndexedDB, порядок правил автозаказа, фокус в окнах, время после перезагрузки
+
+- чеки старше 30 дней уходят в отдельную базу IndexedDB, журнал ищет их по периоду, точке, товару и типу
+- старые сохранения без чеков честно помечены «доступны только итоги»
+- нижнее правило работает, если верхнее ничего не заказало; причины пропуска различа
+… (обрезано, всего 1333 символов)
+```
+
+<details><summary>Результат</summary>
+
+```
+M docs/screenshots/06-automation.png
+ M docs/screenshots/08-operations.png
+ M docs/screenshots/10-level-up.png
+ M docs/screenshots/15-money.png
+?? docs/screenshots/16-archive.png
+warning: in the working copy of 'scripts/export-ai-history.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/App.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/index.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/archive.ts', LF will be replaced by CRLF the next time Git touches it
+bab1469 Архив чеков в IndexedDB, порядок правил автозаказа, фокус в окнах, время после перезагрузки
+## master...origin/master [ahead 1]
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+**Bash** — Make a clean clone of the commit
+
+```bash
+cd /c/Users/user/AppData/Local/Temp/claude/s/<id>/scratchpad && rm -rf cleanclone && git clone -q /c/dev/stall-to-chain cleanclone && cd cleanclone && git log --oneline -1 && ls node_modules 2>&1 | head -1
+```
+
+<details><summary>Результат</summary>
+
+```
+bab1469 Архив чеков в IndexedDB, порядок правил автозаказа, фокус в окнах, время после перезагрузки
+ls: cannot access 'node_modules': No such file or directory
+```
+
+</details>
+
+**Agent** (test-runner) — Clean-clone install and check
+
+```
+In the fresh git clone at C:\Users\user\AppData\Local\Temp\claude\s\<id>\scratchpad\cleanclone (no node_modules yet) run, in order: `npm install`, then `npx playwright install chromium`, then `npm run check` (vitest, build, Playwright e2e on port 4179). Allow up to 10 minutes per step. Make sure nothing else listens on port 4179 and that no other `vite preview` process for C:\dev\stall-to-chain is running before the e2e step (if one is, report it, do not kill processes you did not start). Report for each step: success/failure and the key output lines (npm install warnings/errors count, unit tests passed/failed, build status, each e2e test pass/fail with first error lines for failures). Do not edit files. Afterwards ensure no vite preview on 4179 started by you is left running.
+```
+
+<details><summary>Результат</summary>
+
+```
+Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)
+agentId: <id агента> (internal ID - do not mention to user. Use SendMessage with to: '<id агента>', summary: '<5-10 word recap>' to continue this agent.)
+The agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.
+Do not duplicate this agent's work — avoid working with the same files or topics it is using.
+output_file: C:\Users\user\AppData\Local\Temp\claude\<id>\<id сессии>\tasks\<id агента>.output
+Do NOT Read or tail this file via the shell tool — it is the full subagent JSONL transcript and reading it will overflow your context. If the user asks for progress, say the agent is still running; you'll get a completion notification.
+```
+
+</details>
+
+### Claude
+
+Проверка на чистом клоне запущена. Пока собираю ссылки на строки для отчёта.
+
+**Bash** — Collect file:line refs for report
+
+```bash
+cd /c/dev/stall-to-chain && grep -n "const ordered = new Map\|Заказ уже создан другим правилом\|целевой запас уже набран\|нет места на складе: занято" src/engine/engine.ts | cut -c1-90; grep -n "pendingArchive.push\|detail: true" src/engine/reports.ts | cut -c1-80; grep -n "async function doSave\|writeArchive(game\|saved.archiveId ??=\|compactOps(saved" src/store.ts | cut -c1-80; grep -n "export async function loadArchive\|export async function writeArchive" src/archive.ts; grep -n "loadArchive(game\|Сумма целых чеков\|доступны только итоги" src/ui/OpsTab.tsx | cut -c1-80; grep -n "function readClock\|wallet !== null\|LevelUpModal stage\|useDialog<" src/App.tsx | cut -c1-90; grep -n "стартовым завозом" src/ui/GrowthTab.tsx src/App.tsx | cut -c1-70; grep -n "Node.js 22.12\|не чистые\|Миграция сохранений\|Архив чеков\*\*\|сырой = " README.md | cut -c1-60
+```
+
+<details><summary>Результат</summary>
+
+```
+748:  const ordered = new Map<string, string>()
+772:          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `Заказ уже со
+780:          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; целев�
+785:          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; нет ме
+143:      cur = { day: op.day, cashEnd: op.cashAfter, byStore: {}, detail: true 
+159:  for (const op of state.ops.splice(0, k)) state.pendingArchive.push(op)
+110:      saved.archiveId ??= `g${saved.seed}-${Date.now().toString(36)}`
+113:      const moved = compactOps(saved, saved.day - 1 - JOURNAL_DAYS)
+158:async function doSave() {
+165:      await writeArchive(game.archiveId, game.pendingArchive.slice(0, n))
+12:export async function writeArchive(archiveId: string, ops: Operation[]): Promise<void> {
+36:export async function loadArchive(game: GameState, from: number, to: number): Promise<ArchiveLoad> {
+65:    loadArchive(game, archFrom, archTo)
+121:          label={totals.byProduct ? 'Сумма целых чеков' : 'Д
+191:                `Дни ${daysText(archState.res.summaryOnly)}: доступ
+213:  const paused = !running || win !== null || wallet !== null || summary !== null || le
+496:      {levelUp &
+… (обрезано, всего 1909 символов)
+```
+
+</details>
+
+**Bash** — A few more line refs
+
+```bash
+cd /c/dev/stall-to-chain && grep -n "lineMoney += \|const restored = clockDay" src/ui/OpsTab.tsx src/App.tsx | cut -c1-80; wc -l src/ui/useDialog.ts
+```
+
+<details><summary>Результат</summary>
+
+```
+src/ui/OpsTab.tsx:91:        lineMoney += -l.qty * l.unitPrice
+src/App.tsx:120:    const restored = clockDay.current === 0 ? readClock(game) : 
+65 src/ui/useDialog.ts
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+### Claude
+
+Жду результат прогона на чистом клоне.
+
+### Отчёт субагента
+
+All steps passed in C:\Users\user\AppData\Local\Temp\claude\s\<id>\scratchpad\cleanclone. No failures to report.
+
+1. npm install: success (exit 0). "added 55 packages, and audited 56 packages in 2s". Warnings: 0. Errors: 0. "found 0 vulnerabilities". Log: C:\Users\user\AppData\Local\Temp\claude\s\<id>\scratchpad\npm-install.log
+
+2. npx playwright install chromium: success (exit 0), no output.
+
+3. npm run check: success (exit 0). Full log: C:\Users\user\AppData\Local\Temp\claude\s\<id>\scratchpad\check.log
+- vitest: 6 of 6 test files passed, 33 of 33 tests passed, 0 failed.
+- build (tsc -b && vite build): success. "✓ built in 223ms", 42 modules transformed. Output dist/index.html, dist/assets/index-6M3cVqMI.js (393.28 kB, gzip 119.77 kB), index-B9MPRZE0.css.
+- e2e (playwright, 1 worker): 7 passed, 0 failed (50.1s).
+  - scenario.spec.ts:26 основной сценарий (passed)
+  - scenario.spec.ts:187 обучение для новичка (passed)
+  - scenario.spec.ts:230 узкий экран (passed)
+  - scenario.spec.ts:249 деньги: касса ушла в минус... (passed)
+  - scenario.spec.ts:292 архив чеков... (passed)
+  - scenario.spec.ts:367 клавиатура в окнах... (passed)
+  - scenario.spec.ts:396 после перезагрузки... (passed)
+
+Port and process check before e2e:
+- Nothing was in LISTEN state on port 4179. Only TIME_WAIT sockets were present.
+- Other vite processes found, not killed: PID 16104 (node, C:\dev\stall-to-chain\node_modules\vite\bin\vite.js --port 5173 --strictPort) and PID 17544 (npx-cli.js vite --port 5173 --strictPort). These are dev servers on 5173, not vite preview processes, so they did not block the run. I did not touch them.
+
+Cleanup: I started no vite preview process. Playwright's webServer exited on its own. Port 4179 has no listener after the run.
+
+Note: the npm run check command runs the e2e tests as a chain, so a non-zero exit from any step stops the chain. Exit was 0.
+
+### Claude
+
+Все четыре замечания исправлены и проверены. На чистом клоне проходят `npm install` (0 предупреждений, 0 уязвимостей), `npx playwright install chromium` и `npm run check`: 33 из 33 юнит-тестов, сборка без ошибок, 7 из 7 браузерных тестов. Изменения в локальном коммите `bab1469`. Ни push, ни деплоя не было.
+
+**1. История операций**
+- `src/archive.ts:12` и `src/archive.ts:36`: чеки старше 30 дней хранятся в отдельной базе IndexedDB `stall-to-chain-archive`, по одной записи на игровой день. В память они не загружаются: журнал читает только дни выбранного периода, до 60 дней за раз.
+- `src/engine/reports.ts:143` и `src/engine/reports.ts:159`: при сворачивании дня его чеки уходят в очередь на запись в архив, а не удаляются.
+- `src/store.ts:158–165`: сначала записываются чеки, потом основное сохранение. Если вкладку закроют посреди записи, чек не потеряется.
+- `src/store.ts:110–113`: старые сохранения загружаются с прежними данными, недостающие поля получают значения по умолчанию.
+- `src/ui/OpsTab.tsx:65`: чеки из архива ищутся и фильтруются по периоду, точке, товару и типу. У чека видны количество, сумма, остаток и касса после.
+- `src/ui/OpsTab.tsx:191`: для дней, свёрнутых прошлой версией, журнал пишет «доступны только итоги», чеки не выдумываются.
+- В сверку архив второй раз не добавляется: она по-прежнему идёт по дневным итогам.
+- Тесты:
+  - `src/archive.test.ts`: после 40 дней и «перезагрузки» чек первого дня находится, цепочка «касса после» и остатки сходятся, итоги архива равны сумме его чеков;
+  - тот же сценарий в настоящем браузере с перезагрузкой: e2e «архив чеков».
+
+**2. Автозаказ**
+- `src/engine/engine.ts:748`: товар считается заказанным только после реального заказа. Если верхнее правило ничего не заказало, нижнее срабатывает.
+- `src/engine/engine.ts:772`, `:780`, `:785`: у пропуска теперь своя причина: «заказ уже создан другим правилом» (с его именем), «целевой запас уже набран», «нет места на складе», «не хватает денег».
+- Регрессии в `src/engine/automation.test.ts`:
+  - первое правило ничего не заказало → второе заказало;
+  - первое заказало → дубля нет;
+  - разные причины пропуска.
+
+  На старом коде первая регрессия падала бы.
+
+**3. Деньги и интерфейс**
+- `src/ui/OpsTab.tsx:91` и `:121`: под фильтром товара отдельные плитки: «Сумма целых чеков» и «Строки: товар» (продажи − закупки этого товара).
+- `src/App.tsx:120` и `:559`: после перезагрузки восстанавливаются время и скорость, игра стоит на паузе.
+- `src/ui/useDialog.ts`, подключён в `src/App.tsx:512`, `:531`, `:583`, `:655`: во всех окнах фокус уходит внутрь, Tab ходит по кругу, Escape закрывает окно, фокус возвращается на кнопку, которая его открыла. Escape в итогах дня не запускает следующий день.
+- `src/ui/GrowthTab.tsx:105` и `src/App.tsx:545`: подсказка в «Развитии» и окно нового уровня теперь говорят о стартовом завозе, а не о пустом складе.
+- `src/App.tsx:213`: копилка тоже ставит игру на паузу и пишет об этом, как и сказано в описании паузы.
+
+**4. README и сдача**
+- `README.md:13`: Node.js 22.12 или новее, так требует Vitest. То же записано в `engines` в `package.json`.
+- Порядок проверки: `npm install` → `npx playwright install chromium` → `npm run check`.
+- `README.md:195`: утверждение о «чистых функциях» убрано. Теперь там сказано, что движок меняет состояние на месте, но детерминирован по зерну.
+- Описаны архив (`:80`), миграция (`:83`) и точные формулы прогноза с ограничениями (`:174`).
+- AI-история: убраны идентификаторы сессий, агентов и команды Vercel, ссылки на чужие документы Google и ваш аккаунт в документах. Сам диалог не переписан.
+- Фрагмент вашей почты я передал в фильтр через переменную окружения, а не вписал в скрипт выгрузки: скрипт лежит в публичном репозитории.
+- Скриншоты: обновлены только те, где изменился интерфейс (06, 08, 10, 15), и добавлен новый 16-archive. Снимок 10 раньше снимался посреди анимации появления окна, теперь съёмка ждёт её конца.
+
+**Два браузерных прогона полного сценария «Как проверить»: 16 из 16 на 1366×900 и 16 из 16 на 390×844.**
+- Поставка: касса 5 000 → 3 250, то есть товар 1 600 ₽ и доставка 150 ₽.
+- Настоящая оплаченная продажа с точной дельтой:
+  - компьютер: +87 ₽, вода и батон по −1 шт.;
+  - телефон: +45 ₽, вода −1 шт.
+
+  Уход без покупки не засчитывался.
+- Правило; перемотка 30 дней, около 1 970 операций.
+- Фильтры журнала, сверка: 8 «сходится», 0 расхождений.
+- Магазин и сеть к 38-му дню, у новой точки стартовый завоз 358 шт.
+- Чек первого дня найден в архиве.
+- Прогноз сначала изменился по данным, потом сброшен, прошлые операции при этом не изменились.
+- Перезагрузка: состояние совпало байт в байт, время и скорость те же, игра на паузе.
+- Ошибок в консоли нет.
+
+Основной e2e-тест я усилил, а не ослабил: раньше он засчитывал и уход без покупки, теперь требует оплаченную продажу и проверяет точную дельту кассы и остатков.
+
+**Что не проверено:**
+- Safari и iOS, настоящий телефон с касаниями: проверял в Chromium с эмуляцией телефона.
+- Загрузка вашего настоящего старого сохранения: «только итоги» проверены юнит-тестом на искусственном старом сохранении, а свёртка полного старого журнала при загрузке — только чтением кода.
+- Скорость поиска по архиву на очень долгой игре: архив проверен до 40-го дня.
+- Работа с экранным диктором.
+- В коммите выгрузка AI-истории снята до последних шагов этой работы, поэтому конец текущего диалога в неё не попал. Перед сдачей её стоит выгрузить ещё раз.
+
+Отправить коммит на GitHub? После push Vercel сам выложит новую версию на stall-to-chain.vercel.app.
+
+---
+
+## Пользователь
+
+да
+
+### Claude
+
+Сначала заново выгружаю AI-историю, чтобы в неё попал весь диалог, потом push.
+
+[список файлов личной папки скрыт]
+
+<details><summary>Результат</summary>
+
+```
+docs/ai-history.md: 5974 строк
+3
+vercel team                      0  []
+agent ids                        0  []
+session id                       0  []
+doc file id                      0  []
+email-like                       0  []
+scratch id                       0  []
+temp session id                  0  []
+google docs                      2  ['docs']
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+**Bash** — Inspect remaining hits
+
+```bash
+cd /c/dev/stall-to-chain && grep -ni "user\|user\|email" docs/ai-history.md | cut -c1-200
+```
+
+<details><summary>Результат</summary>
+
+```
+19371:cd /c/dev/stall-to-chain && grep -ni "user\|user\|email\|@gmail" docs/ai-history.md | cut -c1-220
+19418:cd /c/dev/stall-to-chain && grep -ni "user\|user\|email\|@gmail" docs/ai-history.md | cut -c1-250
+19424:19371:cd /c/dev/stall-to-chain && grep -ni "user\|user\|email\|@gmail" docs/ai-history.md | cut -c1-220
+Shell cwd was reset to C:\Users\user
+```
+
+</details>
+
+### Claude
+
+В тексте моих команд проверки осталось имя со строчной буквы. Добавляю этот вариант в фильтр.
+
+[список файлов личной папки скрыт]
