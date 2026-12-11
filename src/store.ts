@@ -47,6 +47,7 @@ export async function loadGame(): Promise<void> {
   try {
     const saved = (await get(KEY)) as GameState | undefined
     if (saved && saved.schema === 1) {
+      saved.loan ??= 0 // сохранения до появления кредита
       emit({ game: saved, rev: snap.rev + 1, loaded: true, saveState: 'saved' })
       return
     }
@@ -58,10 +59,17 @@ export async function loadGame(): Promise<void> {
   scheduleSave()
 }
 
+// Сохраняем не позже чем через 3 с после первого несохранённого изменения:
+// на ×4 продажи идут чаще 400 мс, и чистый debounce не сохранял бы до паузы.
+let dirtySince = 0
 function scheduleSave() {
   clearTimeout(saveTimer)
   emit({ saveState: 'saving' })
+  const now = Date.now()
+  if (!dirtySince) dirtySince = now
+  const wait = Math.max(0, Math.min(400, dirtySince + 3000 - now))
   saveTimer = setTimeout(async () => {
+    dirtySince = 0
     try {
       await set(KEY, snap.game)
       emit({ saveState: 'saved' })
@@ -69,7 +77,7 @@ function scheduleSave() {
       console.error(e)
       emit({ saveState: 'error' })
     }
-  }, 400)
+  }, wait)
 }
 
 export function toast(kind: Toast['kind'], text: string) {

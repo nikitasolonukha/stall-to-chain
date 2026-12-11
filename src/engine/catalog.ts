@@ -63,6 +63,17 @@ export const OPEN_STORE = {
 
 export const CHAIN_DISCOUNT = 0.08
 
+/** Кредитная линия банка: лимит зависит от этапа, проценты списываются каждый вечер */
+export const LOAN_LIMIT: Record<StageId, number> = { stall: 10000, shop: 40000, chain: 150000 }
+export const LOAN_RATE = 0.01
+
+/** Сколько дней аренды и зарплаты держать в резерве: роботы его не тратят, развитие требует его сверху */
+export const RESERVE_DAYS = 2
+export const GROWTH_CUSHION_DAYS = 3
+
+/** Насколько сильно общий уровень цен точки отпугивает покупателей (поток × индекс цен^−k) */
+export const PRICE_TRAFFIC_K = 1.2
+
 export const STORE_NAMES = ['На Садовой', 'У вокзала', 'Северный', 'Речной']
 
 export function stageRank(s: StageId): number {

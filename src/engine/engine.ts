@@ -4,10 +4,15 @@
 
 import {
   CHAIN_DISCOUNT,
+  GROWTH_CUSHION_DAYS,
   KIND_CONFIG,
+  LOAN_LIMIT,
+  LOAN_RATE,
   OPEN_STORE,
   PRODUCTS,
+  PRICE_TRAFFIC_K,
   PRODUCT_BY_ID,
+  RESERVE_DAYS,
   RULE_LIMIT,
   START_CASH,
   STORE_NAMES,
@@ -58,6 +63,7 @@ export function createGame(seed = 20261211): GameState {
     initialCash: START_CASH,
     cash: START_CASH,
     ownerWallet: 0,
+    loan: 0,
     stores: [],
     deliveries: [],
     ops: [],
@@ -139,6 +145,30 @@ export function availableCash(state: GameState): number {
   return state.cash - reserved(state)
 }
 
+/** Постоянные расходы всех точек за день: аренда + зарплата (+ проценты по кредиту) */
+export function fixedCosts(state: GameState): number {
+  let sum = 0
+  for (const s of state.stores) sum += KIND_CONFIG[s.kind].rent + KIND_CONFIG[s.kind].salary
+  return sum + loanInterest(state)
+}
+
+export function loanInterest(state: GameState): number {
+  return state.loan > 0 ? Math.max(1, Math.round(state.loan * LOAN_RATE)) : 0
+}
+
+/** На сколько дней хватит свободных денег на аренду и зарплату (без продаж) */
+export function runwayDays(state: GameState): number {
+  const f = fixedCosts(state)
+  return f > 0 ? Math.floor(availableCash(state) / f) : Infinity
+}
+
+/** Индекс цен точки: средняя по товарам доля текущей цены от рекомендованной */
+export function priceIndex(state: GameState, store: StoreState): number {
+  const ps = availableProducts(state)
+  if (!ps.length) return 1
+  return ps.reduce((s, p) => s + store.prices[p.id] / p.basePrice, 0) / ps.length
+}
+
 export function inTransit(state: GameState, storeId: string, productId: ProductId): number {
   let q = 0
   for (const d of state.deliveries) {
@@ -184,7 +214,7 @@ export function weekdayIndex(day: number): number {
 export const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 
 /** Скрытый «настоящий» спрос, шт. в день. Используется только симуляцией покупателей. */
-export function trueDemand(store: StoreState, p: Product, day: number): number {
+export function trueDemand(store: StoreState, p: Product, day: number, traffic = 1): number {
   const kind = KIND_CONFIG[store.kind]
   let trend = 1
   if (p.id === 'energy') trend = Math.min(2.5, 1 + 0.02 * day) // набирает популярность
@@ -193,15 +223,21 @@ export function trueDemand(store: StoreState, p: Product, day: number): number {
   const weekday = wd >= 5 ? 1.25 : 0.95
   const price = store.prices[p.id]
   const priceFactor = Math.pow(p.basePrice / price, p.elasticity)
-  return p.baseDemand * kind.demandMult * store.location[p.id] * trend * weekday * priceFactor
+  return p.baseDemand * kind.demandMult * store.location[p.id] * trend * weekday * priceFactor * traffic
+}
+
+/** Высокие цены отпугивают покупателей всей точки, а не только спрос на дорогой товар */
+export function storeTraffic(state: GameState, store: StoreState): number {
+  return Math.pow(priceIndex(state, store), -PRICE_TRAFFIC_K)
 }
 
 // ───────────────────────── день ─────────────────────────
 
 function generateQueue(state: GameState, store: StoreState): Customer[] {
   const picks: ProductId[] = []
+  const traffic = storeTraffic(state, store)
   for (const p of availableProducts(state)) {
-    const units = poisson(state, trueDemand(store, p, state.day))
+    const units = poisson(state, trueDemand(store, p, state.day, traffic))
     for (let i = 0; i < units; i++) picks.push(p.id)
   }
   // перемешиваем (Фишер — Йетс)
@@ -253,8 +289,12 @@ export function endDay(state: GameState, source: OpSource = 'sim'): void {
     if (k.rent) expense(state, store.id, 'rent', k.rent, `Аренда, день ${state.day}`)
     if (k.salary) expense(state, store.id, 'salary', k.salary, `Зарплата продавца, день ${state.day}`)
   }
+  const interest = loanInterest(state)
+  if (interest) expense(state, null, 'interest', interest, `Проценты по кредиту ${LOAN_RATE * 100}% в день, долг ${fmt(state.loan)} ₽`)
   if (state.cash < 0) {
-    pushMessage(state, 'bad', `Касса ушла в минус (${fmt(state.cash)} ₽): аренда и зарплата списываются всегда. Пока касса отрицательная, новые заказы не проходят.`)
+    pushMessage(state, 'bad', `Касса ушла в минус (${fmt(state.cash)} ₽): аренда и зарплата списываются всегда. Новые заказы не пройдут, пока касса отрицательная. Выход: вложить деньги из кармана владельца или взять кредит (копилка наверху).`)
+  } else if (runwayDays(state) < 1) {
+    pushMessage(state, 'warn', `Свободных денег ${fmt(availableCash(state))} ₽ — меньше, чем аренда и зарплата за день (${fmt(fixedCosts(state))} ₽). Завтра касса может уйти в минус.`)
   }
   updateForecasts(state)
   runAutomation(state)
@@ -277,10 +317,21 @@ export function simulateDays(state: GameState, days: number): ActionResult {
   if (!(n >= 1 && n <= MAX_SIM_DAYS)) return { ok: false, error: `Можно симулировать от 1 до ${MAX_SIM_DAYS} дней` }
   const opsBefore = state.ops.length
   const from = state.day
-  for (let i = 0; i < n; i++) endDay(state, 'sim')
+  let done = 0
+  let stopped = ''
+  for (let i = 0; i < n; i++) {
+    const wasNegative = state.cash < 0
+    endDay(state, 'sim')
+    done++
+    // перемотка не проматывает банкротство: останавливаемся в первый вечер с минусом
+    if (state.cash < 0 && !wasNegative) {
+      stopped = `Перемотка остановлена после дня ${state.day - 1}: касса ушла в минус (${fmt(state.cash)} ₽). Аренда и зарплата ${fmt(fixedCosts(state))} ₽ в день. Вложите деньги из кармана, возьмите кредит или снизьте закупки.`
+      break
+    }
+  }
   const created = state.ops.length - opsBefore
-  pushMessage(state, 'info', `Симуляция: дни ${from}–${state.day - 1}, создано ${created} операций.`)
-  return { ok: true, message: `Прошло ${n} дн., создано ${created} операций` }
+  pushMessage(state, stopped ? 'bad' : 'info', stopped || `Симуляция: дни ${from}–${state.day - 1}, создано ${created} операций.`)
+  return { ok: true, message: stopped ? `Прошло ${done} из ${n} дн. — ${stopped}` : `Прошло ${n} дн., создано ${created} операций` }
 }
 
 function expense(state: GameState, storeId: string | null, category: ExpenseCategory, sum: number, note: string, extra: Partial<Operation> = {}): Operation {
@@ -448,6 +499,41 @@ export function withdraw(state: GameState, amount: number): ActionResult {
   return { ok: true, message: `${fmt(a)} ₽ переведено владельцу` }
 }
 
+/** Владелец возвращает свои деньги в бизнес. Это не выручка: в отчёте отдельная строка. */
+export function deposit(state: GameState, amount: number): ActionResult {
+  const a = Math.floor(amount)
+  if (!(a > 0)) return { ok: false, error: 'Сумма должна быть больше нуля' }
+  if (a > state.ownerWallet) return { ok: false, error: `В кармане владельца только ${fmt(state.ownerWallet)} ₽` }
+  state.ownerWallet -= a
+  recordOp(state, { type: 'deposit', storeId: null, source: 'player', lines: [], amount: a, ownerDelta: -a, note: 'Владелец вложил свои деньги в бизнес' })
+  return { ok: true, message: `${fmt(a)} ₽ вложено в кассу бизнеса` }
+}
+
+export function loanLimit(state: GameState): number {
+  return LOAN_LIMIT[state.stage]
+}
+
+/** Взять кредит в банке: деньги сразу в кассе, проценты каждый вечер */
+export function takeLoan(state: GameState, amount: number): ActionResult {
+  const a = Math.floor(amount)
+  if (!(a > 0)) return { ok: false, error: 'Сумма должна быть больше нуля' }
+  const room = loanLimit(state) - state.loan
+  if (a > room) return { ok: false, error: `Банк даст ещё не больше ${fmt(Math.max(0, room))} ₽ (лимит на этапе «${stageTitle(state)}» ${fmt(loanLimit(state))} ₽)` }
+  state.loan += a
+  recordOp(state, { type: 'loan', storeId: null, source: 'player', lines: [], amount: a, loanDelta: a, note: `Кредит банка под ${LOAN_RATE * 100}% в день` })
+  return { ok: true, message: `Банк выдал ${fmt(a)} ₽. Проценты ${fmt(loanInterest(state))} ₽ в день` }
+}
+
+export function repayLoan(state: GameState, amount: number): ActionResult {
+  const a = Math.floor(Math.min(amount, state.loan))
+  if (!(a > 0)) return { ok: false, error: state.loan > 0 ? 'Сумма должна быть больше нуля' : 'Долга нет' }
+  const avail = availableCash(state)
+  if (a > avail) return { ok: false, error: `Свободно только ${fmt(Math.max(0, avail))} ₽: остальное нужно на оплату заказанных поставок` }
+  state.loan -= a
+  recordOp(state, { type: 'loan', storeId: null, source: 'player', lines: [], amount: -a, loanDelta: -a, note: 'Погашение кредита' })
+  return { ok: true, message: state.loan ? `Погашено ${fmt(a)} ₽, осталось ${fmt(state.loan)} ₽` : 'Кредит погашен полностью' }
+}
+
 export function priceBounds(productId: ProductId): [number, number] {
   const p = PRODUCT_BY_ID[productId]
   return [Math.ceil(p.basePrice * 0.5), Math.floor(p.basePrice * 2)]
@@ -475,8 +561,19 @@ export function upgradeChecks(state: GameState): Check[] {
   return [
     { label: 'Выручка за всё время', ok: state.totals.revenue >= UPGRADE_SHOP.minRevenue, current: `${fmt(state.totals.revenue)} ₽`, target: `${fmt(UPGRADE_SHOP.minRevenue)} ₽` },
     { label: 'Дней работы', ok: state.day >= UPGRADE_SHOP.minDay, current: String(state.day), target: String(UPGRADE_SHOP.minDay) },
-    { label: 'Свободные деньги на ремонт', ok: availableCash(state) >= UPGRADE_SHOP.cost, current: `${fmt(availableCash(state))} ₽`, target: `${fmt(UPGRADE_SHOP.cost)} ₽` },
+    { label: 'Деньги на ремонт и 3 дня новых расходов', ok: availableCash(state) >= upgradeNeed(), current: `${fmt(availableCash(state))} ₽`, target: `${fmt(upgradeNeed())} ₽` },
   ]
+}
+
+/** Ремонт плюс запас на первые дни магазина: аренда и зарплата растут, а новые товары надо закупить */
+export function upgradeNeed(): number {
+  const k = KIND_CONFIG.shop
+  return UPGRADE_SHOP.cost + GROWTH_CUSHION_DAYS * (k.rent + k.salary)
+}
+
+export function openStoreNeed(state: GameState): number {
+  const k = KIND_CONFIG.shop
+  return OPEN_STORE.cost + GROWTH_CUSHION_DAYS * (k.rent + k.salary) + RESERVE_DAYS * fixedCosts(state)
 }
 
 export function upgradeToShop(state: GameState): ActionResult {
@@ -513,7 +610,7 @@ export function openStoreChecks(state: GameState): Check[] {
     { label: 'Есть магазин', ok: state.stage !== 'stall', current: state.stage === 'stall' ? 'ларёк' : 'да', target: 'магазин' },
     { label: 'Дней после открытия магазина', ok: shopDays >= OPEN_STORE.minShopDays, current: String(shopDays), target: String(OPEN_STORE.minShopDays) },
     { label: 'Валовая прибыль за всё время', ok: grossProfit(state) >= OPEN_STORE.minGrossProfit, current: `${fmt(grossProfit(state))} ₽`, target: `${fmt(OPEN_STORE.minGrossProfit)} ₽` },
-    { label: 'Свободные деньги на открытие', ok: availableCash(state) >= OPEN_STORE.cost, current: `${fmt(availableCash(state))} ₽`, target: `${fmt(OPEN_STORE.cost)} ₽` },
+    { label: 'Деньги на открытие и запас на расходы', ok: availableCash(state) >= openStoreNeed(state), current: `${fmt(availableCash(state))} ₽`, target: `${fmt(openStoreNeed(state))} ₽` },
     { label: 'Точек в сети', ok: state.stores.length < OPEN_STORE.maxStores, current: String(state.stores.length), target: `до ${OPEN_STORE.maxStores}` },
   ]
 }
@@ -590,7 +687,9 @@ export function runAutomation(state: GameState): void {
   if (!state.rules.some((r) => r.enabled)) return
   const handled = new Set<string>()
   const plan = new Map<string, PlannedLine[]>()
-  let budget = availableCash(state)
+  // роботы не трогают резерв на аренду и зарплату: иначе любой слабый день уводит кассу в минус
+  const reserve = RESERVE_DAYS * fixedCosts(state)
+  let budget = availableCash(state) - reserve
   const log = (r: Rule, storeId: string, productId: ProductId, result: 'ordered' | 'skipped', qty: number, cost: number, forecast: number, stockBefore: number, reason: string) => {
     state.autoLog.push({ day: state.day, ruleId: r.id, ruleName: r.name, storeId, productId, result, qty, cost, forecast, stockBefore, reason })
   }
@@ -631,11 +730,17 @@ export function runAutomation(state: GameState): void {
         if (qty * uc + fee > budget) {
           const can = Math.floor((budget - fee) / uc)
           if (can <= 0) {
-            log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; не хватает денег: нужно ${fmt(qty * uc + fee)} ₽, свободно ${fmt(Math.max(0, budget))} ₽`)
+            log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; не хватает денег: нужно ${fmt(qty * uc + fee)} ₽, можно потратить ${fmt(Math.max(0, budget))} ₽ (резерв ${fmt(reserve)} ₽ на ${RESERVE_DAYS} дн. аренды и зарплаты не трогаю)`)
             continue
           }
           reason += `; денег хватило на ${can} из ${qty} шт.`
           qty = can
+        }
+        // отдельная доставка ради пары штук дороже, чем они принесут
+        if (isFirst && qty * Math.max(0, store.prices[p.id] - uc) < fee) {
+          log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; партия ${qty} шт. принесёт меньше, чем стоит доставка ${fmt(fee)} ₽ — жду, пока наберётся больше`)
+          handled.delete(key)
+          continue
         }
         budget -= qty * uc + fee
         if (isFirst) plan.set(store.id, [])

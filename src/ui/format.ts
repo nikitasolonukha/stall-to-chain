@@ -13,6 +13,8 @@ export const OP_TYPE_LABEL: Record<OpType, string> = {
   expense: 'Расход',
   withdrawal: 'Владельцу',
   investment: 'Вложение',
+  deposit: 'Из кармана',
+  loan: 'Кредит',
 }
 
 export const SOURCE_LABEL: Record<OpSource, string> = {
@@ -28,6 +30,7 @@ export const CATEGORY_LABEL: Record<ExpenseCategory, string> = {
   delivery: 'Доставка',
   upgrade: 'Расширение',
   open_store: 'Новая точка',
+  interest: 'Проценты по кредиту',
 }
 
 export const pname = (id: string) => PRODUCT_BY_ID[id]?.name ?? id
@@ -59,5 +62,9 @@ export function describeOp(op: Operation, storeName: (id: string | null) => stri
       return `${op.note}: ${signed(op.amount)} → касса ${rub(op.cashAfter)}`
     case 'withdrawal':
       return `Владелец забрал ${rub(op.ownerDelta!)}: касса бизнеса → ${rub(op.cashAfter)}`
+    case 'deposit':
+      return `Владелец вложил ${rub(op.amount)} из своего кармана: касса бизнеса → ${rub(op.cashAfter)}`
+    case 'loan':
+      return op.amount > 0 ? `Кредит банка ${rub(op.amount)}: касса → ${rub(op.cashAfter)}` : `Погашение кредита ${rub(-op.amount)}: касса → ${rub(op.cashAfter)}`
   }
 }

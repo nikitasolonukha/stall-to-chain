@@ -75,9 +75,9 @@ export interface Delivery {
   status: DeliveryStatus
 }
 
-export type OpType = 'sale' | 'missed' | 'purchase' | 'expense' | 'withdrawal' | 'investment'
+export type OpType = 'sale' | 'missed' | 'purchase' | 'expense' | 'withdrawal' | 'investment' | 'deposit' | 'loan'
 export type OpSource = 'player' | 'auto' | 'sim' | 'system'
-export type ExpenseCategory = 'rent' | 'salary' | 'delivery' | 'upgrade' | 'open_store'
+export type ExpenseCategory = 'rent' | 'salary' | 'delivery' | 'upgrade' | 'open_store' | 'interest'
 
 export interface OpLine {
   productId: ProductId
@@ -104,8 +104,10 @@ export interface Operation {
   amount: number
   /** Деньги бизнеса после операции */
   cashAfter: number
-  /** Изменение кошелька владельца (только для вывода денег) */
+  /** Изменение кошелька владельца: + вывод себе, − вложение из кармана в бизнес */
   ownerDelta?: number
+  /** Изменение долга по кредиту: + взяли, − погасили */
+  loanDelta?: number
   category?: ExpenseCategory
   ruleIds?: string[]
   deliveryId?: number
@@ -195,6 +197,8 @@ export interface GameState {
   cash: number
   /** Деньги, которые игрок забрал себе */
   ownerWallet: number
+  /** Долг по кредиту банка */
+  loan: number
   stores: StoreState[]
   deliveries: Delivery[]
   ops: Operation[]

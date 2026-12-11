@@ -29,7 +29,7 @@ export function ReportTab({ game, rev }: { game: GameState; rev: number }) {
   )
   const allChecks = [
     ...checks,
-    { label: 'Результат за период = движение денег + вывод владельцу', expected: rub(s.netCash + s.withdrawals), actual: rub(s.result), ok: s.netCash + s.withdrawals === s.result },
+    { label: 'Результат за период = движение денег + вывод владельцу − вложения из кармана − кредит', expected: rub(s.netCash + s.withdrawals - s.deposits - s.loanNet), actual: rub(s.result), ok: s.netCash + s.withdrawals - s.deposits - s.loanNet === s.result },
   ]
   const allOk = allChecks.every((c) => c.ok)
 
@@ -126,6 +126,10 @@ export function ReportTab({ game, rev }: { game: GameState; rev: number }) {
         <Tile icon={<UiIcon name="flag" size={32} />} label="Вложения в рост" value={rub(s.investments)} hint={`ремонт ${rub(s.expenses.upgrade)}, точки ${rub(s.expenses.open_store)}`} />
         <Tile icon={<UiIcon name="chart" size={32} />} label="Валовая прибыль" value={rub(s.gross)} tone={s.gross >= 0 ? 'pos' : 'neg'} hint={s.revenue ? `себестоимость ${rub(s.cogs)}, маржа ${Math.round((s.gross / s.revenue) * 100)}%` : `себестоимость ${rub(s.cogs)}`} />
         <Tile icon={<UiIcon name="piggy" size={32} />} label="Забрал владелец" value={rub(s.withdrawals)} hint="не расход бизнеса, учтено отдельно" />
+        {s.deposits > 0 && <Tile icon={<UiIcon name="piggy" size={32} />} label="Вложил из кармана" value={rub(s.deposits)} hint="не выручка: деньги владельца вернулись в кассу" />}
+        {(s.loanNet !== 0 || game.loan > 0) && (
+          <Tile icon={<UiIcon name="coin" size={32} />} label="Кредит за период" value={rub(s.loanNet)} hint={`взято минус погашено, не выручка; проценты ${rub(s.expenses.interest)} в расходах; долг сейчас ${rub(game.loan)}`} />
+        )}
         <Tile icon={<UiIcon name="sad" size={32} />} label="Упущено" value={`${s.unitsMissed} шт.`} tone={s.unitsMissed ? 'neg' : undefined} hint={`${s.missedCount} покупателей ушли ни с чем`} />
       </div>
 

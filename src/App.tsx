@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { STAGE_INFO } from './engine/catalog'
-import { WEEKDAYS, acceptDelivery, availableCash, endDay, reserved, serveCustomer, weekdayIndex, withdraw } from './engine/engine'
+import { WEEKDAYS, acceptDelivery, availableCash, deposit, endDay, fixedCosts, loanInterest, loanLimit, repayLoan, reserved, serveCustomer, takeLoan, weekdayIndex, withdraw } from './engine/engine'
+import { LOAN_RATE, RESERVE_DAYS } from './engine/catalog'
 import type { Customer, Delivery, GameState, OpSource, StageId } from './engine/types'
 import { UiIcon, type UiIconName } from './game/icons'
 import { daySummary, stageProgress, tickCard, type DaySummary } from './game/progress'
@@ -67,7 +68,7 @@ export default function App() {
   const [leaving, setLeaving] = useState<Leaving[]>([])
   const [summary, setSummary] = useState<DaySummary | null>(null)
   const [levelUp, setLevelUp] = useState<StageId | null>(null)
-  const [wallet, setWallet] = useState(false)
+  const [wallet, setWallet] = useState<MoneyTab | null>(null)
   const [confirmNew, setConfirmNew] = useState(false)
   const [musicOn, setMusicOn] = useState(() => localStorage.getItem(MUSIC_KEY) !== 'off')
   useEffect(() => {
@@ -243,8 +244,14 @@ export default function App() {
   const playerSold = game.ops.some((o) => o.type === 'sale' && o.source === 'player')
 
   // Подсказка новичку: одна, самая важная на сейчас
-  let coach: { text: string; target: 'stock' | 'truck' | 'customer' | 'play' | 'auto' | 'growth' } | null = null
-  if (!hasStock && storeDeliveries.length === 0) coach = { text: 'Полки пустые. Откройте «Склад» и закажите товар у поставщика.', target: 'stock' }
+  let coach: { text: string; target: 'stock' | 'truck' | 'customer' | 'play' | 'auto' | 'growth' | 'money'; tone?: 'bad' } | null = null
+  const fixed = fixedCosts(game)
+  const free = availableCash(game)
+  if (game.cash < 0)
+    coach = { text: `Касса в минусе: новые заказы не пройдут, а аренда и зарплата (${rub(fixed)} в день) списываются дальше. Нажмите на копилку — вложите свои деньги или возьмите кредит.`, target: 'money', tone: 'bad' }
+  else if (free < fixed && game.day > 1)
+    coach = { text: `Денег меньше, чем на день аренды и зарплаты (${rub(fixed)}). Продайте остатки, снизьте закупки или пополните кассу через копилку.`, target: 'money', tone: 'bad' }
+  else if (!hasStock && storeDeliveries.length === 0) coach = { text: 'Полки пустые. Откройте «Склад» и закажите товар у поставщика.', target: 'stock' }
   else if (arrived) coach = { text: 'Приехал поставщик! Нажмите на грузовик — товар встанет на полки, деньги спишутся. Через час помощник примет сам.', target: 'truck' }
   else if (!running && !playerSold) coach = { text: 'Нажмите ▶ — начнётся день, придут покупатели.', target: 'play' }
   else if (waiting.length > 0 && !playerSold) coach = { text: 'Нажмите на покупателя, чтобы продать ему корзину. Помощник тоже обслуживает, но медленнее.', target: 'customer' }
@@ -304,14 +311,19 @@ export default function App() {
               <span className="money-small">{res ? `свободно ${rub(availableCash(game))}` : 'касса бизнеса'}</span>
             </span>
           </div>
-          <button data-tut="owner" className="hud-card money owner" onClick={() => setWallet(!wallet)} title="Деньги, которые вы забрали себе">
+          <button
+            data-tut="owner"
+            className={`hud-card money owner ${coach?.target === 'money' ? 'pulse' : ''}`}
+            onClick={() => setWallet(wallet ? null : game.cash < 0 ? (game.ownerWallet > 0 ? 'in' : 'loan') : 'out')}
+            title="Деньги владельца и кредит"
+          >
             <UiIcon name="piggy" size={30} />
             <span>
               <span className="money-big">{rub(game.ownerWallet)}</span>
-              <span className="money-small">в кармане владельца</span>
+              <span className="money-small">{game.loan > 0 ? `в кармане · долг ${rub(game.loan)}` : 'в кармане владельца'}</span>
             </span>
           </button>
-          {wallet && <WalletPopover onClose={() => setWallet(false)} free={availableCash(game)} />}
+          {wallet && <MoneyPopover game={game} tab={wallet} onTab={setWallet} onClose={() => setWallet(null)} />}
           <span className={`save ${saveState}`} title="Прогресс сохраняется в браузере">
             {saveState === 'saving' ? 'сохраняю…' : saveState === 'error' ? 'не сохранилось' : 'сохранено'}
           </span>
@@ -344,7 +356,7 @@ export default function App() {
           onAccept={(d: Delivery) => act((g) => acceptDelivery(g, d.id, 'player'))}
         />
         {coach && !win && !summary && !levelUp && !tutStep && (
-          <div className="coach" role="status">
+          <div className={`coach ${coach.tone === 'bad' ? 'bad' : ''}`} role="status">
             <span className="coach-face" aria-hidden>
               !
             </span>
@@ -445,7 +457,7 @@ export default function App() {
         </Modal>
       )}
 
-      {summary && <DaySummaryModal s={summary} onNext={() => { setSummary(null); setRunning(true) }} onReport={() => { setSummary(null); setWin('report') }} />}
+      {summary && <DaySummaryModal s={summary} onNext={() => { setSummary(null); setRunning(true) }} onReport={() => { setSummary(null); setWin('report') }} onMoney={(t) => { setSummary(null); setWallet(t) }} hasPocket={game.ownerWallet > 0} />}
       {levelUp && (
         <div className="overlay">
           <div className="gwin levelup" role="dialog" aria-label="Новый уровень">
@@ -502,32 +514,87 @@ function Modal({ title, icon, onClose, children }: { title: string; icon: UiIcon
   )
 }
 
-function WalletPopover({ free, onClose }: { free: number; onClose: () => void }) {
-  const [sum, setSum] = useState(String(Math.max(0, Math.floor(free / 2 / 100) * 100) || 100))
+type MoneyTab = 'out' | 'in' | 'loan'
+
+/** Деньги владельца и банка: забрать себе, вложить обратно, взять или погасить кредит. Всё пишется в журнал. */
+function MoneyPopover({ game, tab, onTab, onClose }: { game: GameState; tab: MoneyTab; onTab: (t: MoneyTab) => void; onClose: () => void }) {
+  const free = availableCash(game)
+  const fixed = fixedCosts(game)
+  const room = Math.max(0, loanLimit(game) - game.loan)
+  const suggest = tab === 'out' ? Math.floor(Math.max(0, free - fixed * RESERVE_DAYS) / 2 / 100) * 100 : tab === 'in' ? Math.min(game.ownerWallet, Math.max(fixed * 3, -game.cash + fixed * 2)) : Math.min(room, Math.ceil(Math.max(fixed * 3, -game.cash + fixed * 3) / 1000) * 1000)
+  const [sum, setSum] = useState(String(Math.max(0, Math.round(suggest)) || 100))
+  useEffect(() => setSum(String(Math.max(0, Math.round(suggest)) || 100)), [tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  const n = Number(sum) || 0
+  const afterDays = (cash: number) => (fixed > 0 ? Math.floor(cash / fixed) : 99)
+  const run = (fn: () => ReturnType<typeof withdraw> | void) => {
+    const r = fn()
+    if (r?.ok) onClose()
+  }
   return (
-    <form
-      className="popover"
-      onSubmit={(e) => {
-        e.preventDefault()
-        const r = act((g) => withdraw(g, Number(sum)))
-        if (r?.ok) onClose()
-      }}
-    >
-      <div className="small">Забрать деньги из кассы себе. Это не расход бизнеса, но на закупки останется меньше. Свободно {rub(free)}.</div>
-      <div className="row">
-        <input type="number" min={1} value={sum} onChange={(e) => setSum(e.target.value)} aria-label="Сумма" autoFocus />
-        <button className="gbtn green" type="submit">
-          Забрать
-        </button>
-        <button className="gbtn" type="button" onClick={onClose}>
-          Отмена
-        </button>
+    <div className="popover money-pop" role="dialog" aria-label="Деньги владельца и кредит">
+      <div className="money-tabs" role="tablist">
+        {([['out', 'Забрать'], ['in', 'Вложить'], ['loan', 'Кредит']] as const).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => onTab(id)}>
+            {label}
+          </button>
+        ))}
       </div>
-    </form>
+      {tab === 'out' && (
+        <form onSubmit={(e) => { e.preventDefault(); run(() => act((g) => withdraw(g, n))) }}>
+          <div className="small">Забрать деньги из кассы себе. Это не расход бизнеса, но на закупки останется меньше. Свободно {rub(free)}.</div>
+          {n > 0 && (
+            <div className={`small ${afterDays(free - n) < RESERVE_DAYS ? 'warn-text' : ''}`}>
+              После этого денег хватит на {Math.max(0, afterDays(free - n))} дн. аренды и зарплаты ({rub(fixed)} в день)
+              {afterDays(free - n) < RESERVE_DAYS ? ' — опасно: касса может уйти в минус.' : '.'}
+            </div>
+          )}
+          <div className="row">
+            <input type="number" min={1} value={sum} onChange={(e) => setSum(e.target.value)} aria-label="Сумма" autoFocus />
+            <button className="gbtn green" type="submit">Забрать</button>
+            <button className="gbtn" type="button" onClick={onClose}>Отмена</button>
+          </div>
+        </form>
+      )}
+      {tab === 'in' && (
+        <form onSubmit={(e) => { e.preventDefault(); run(() => act((g) => deposit(g, n))) }}>
+          <div className="small">
+            Вернуть свои деньги в кассу бизнеса. Это не выручка: в отчёте отдельная строка «из кармана». В кармане {rub(game.ownerWallet)}.
+          </div>
+          {game.ownerWallet <= 0 && <div className="small warn-text">В кармане пусто. Если касса в минусе, возьмите кредит во вкладке «Кредит».</div>}
+          <div className="row">
+            <input type="number" min={1} value={sum} onChange={(e) => setSum(e.target.value)} aria-label="Сумма" autoFocus />
+            <button className="gbtn green" type="submit" disabled={game.ownerWallet <= 0}>Вложить</button>
+            <button className="gbtn" type="button" onClick={onClose}>Отмена</button>
+          </div>
+        </form>
+      )}
+      {tab === 'loan' && (
+        <form onSubmit={(e) => { e.preventDefault(); run(() => act((g) => takeLoan(g, n))) }}>
+          <div className="small">
+            Банк даёт до {rub(loanLimit(game))} на этом этапе под {LOAN_RATE * 100}% в день — проценты списываются каждый вечер как расход.
+            {game.loan > 0 ? ` Долг сейчас ${rub(game.loan)}, проценты ${rub(loanInterest(game))} в день.` : ' Долга нет.'} Можно взять ещё {rub(room)}.
+          </div>
+          <div className="row">
+            <input type="number" min={1} value={sum} onChange={(e) => setSum(e.target.value)} aria-label="Сумма" autoFocus />
+            <button className="gbtn green" type="submit" disabled={room <= 0}>Взять</button>
+            {game.loan > 0 && (
+              <button className="gbtn" type="button" onClick={() => run(() => act((g) => repayLoan(g, Math.min(game.loan, n))))}>
+                Погасить
+              </button>
+            )}
+          </div>
+          {game.loan > 0 && (
+            <button className="linkish" type="button" onClick={() => run(() => act((g) => repayLoan(g, Math.min(game.loan, Math.floor(free)))))}>
+              погасить сколько можно ({rub(Math.max(0, Math.min(game.loan, Math.floor(free))))})
+            </button>
+          )}
+        </form>
+      )}
+    </div>
   )
 }
 
-function DaySummaryModal({ s, onNext, onReport }: { s: DaySummary; onNext: () => void; onReport: () => void }) {
+function DaySummaryModal({ s, onNext, onReport, onMoney, hasPocket }: { s: DaySummary; onNext: () => void; onReport: () => void; onMoney: (t: MoneyTab) => void; hasPocket: boolean }) {
   return (
     <div className="overlay">
       <div className="gwin summary" role="dialog" aria-label={`Итоги дня ${s.day}`}>
@@ -550,9 +617,15 @@ function DaySummaryModal({ s, onNext, onReport }: { s: DaySummary; onNext: () =>
               <b>−{rub(s.purchases)}</b>
             </div>
             <div className="sum-cell">
-              <span>Аренда, зарплата, доставка</span>
+              <span>Аренда, зарплата, доставка{s.loan > 0 ? ', проценты' : ''}</span>
               <b>−{rub(s.opex)}</b>
             </div>
+            {s.investments > 0 && (
+              <div className="sum-cell">
+                <span>Вложения в рост</span>
+                <b>−{rub(s.investments)}</b>
+              </div>
+            )}
             <div className="sum-cell">
               <span>Довольных покупателей</span>
               <b>{s.served}</b>
@@ -571,7 +644,29 @@ function DaySummaryModal({ s, onNext, onReport }: { s: DaySummary; onNext: () =>
               Прогноз спроса уточнился: {s.forecastMoves.map((m) => `${m.name} ${m.before.toFixed(1)} → ${m.after.toFixed(1)}`).join(', ')}.
             </p>
           )}
-          <p className="sum-line muted">В кассе {rub(s.cash)}.</p>
+          {s.warnings.map((w) => (
+            <p key={w.text} className={`sum-line ${w.kind === 'bad' ? 'bad' : 'warn'}`}>
+              {w.text}
+            </p>
+          ))}
+          <p className={`sum-line ${s.cash < 0 || s.runway < RESERVE_DAYS ? 'bad' : 'muted'}`}>
+            В кассе {rub(s.cash)}.{' '}
+            {s.cash >= 0 && `Свободных денег хватит на ${s.runway} дн. аренды и зарплаты (${rub(s.fixed)} в день).`}
+            {s.loan > 0 && ` Долг по кредиту ${rub(s.loan)}.`}
+          </p>
+          {(s.cash < 0 || s.runway < 1) && (
+            <div className="sum-rescue">
+              <b>Как выбраться:</b>
+              <button className="gbtn green small" onClick={() => onMoney(hasPocket ? 'in' : 'loan')}>
+                {hasPocket ? 'Вложить из кармана' : 'Взять кредит'}
+              </button>
+              {hasPocket && (
+                <button className="gbtn small" onClick={() => onMoney('loan')}>
+                  Взять кредит
+                </button>
+              )}
+            </div>
+          )}
           <div className="sum-actions">
             <button className="gbtn" onClick={onReport}>
               Подробный отчёт

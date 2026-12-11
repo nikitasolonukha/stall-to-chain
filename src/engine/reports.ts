@@ -21,6 +21,10 @@ export interface Summary {
   opex: number
   investments: number
   withdrawals: number
+  /** Владелец вложил из своего кармана обратно в бизнес */
+  deposits: number
+  /** Кредит: взято минус погашено за период */
+  loanNet: number
   /** Результат периода денежным методом: выручка − закупки − операционные расходы − вложения */
   result: number
   /** Чистое движение денег бизнеса, включая вывод владельцу */
@@ -45,10 +49,12 @@ export function summarize(ops: Operation[], f: PeriodFilter): Summary {
     cogs: 0,
     gross: 0,
     purchases: 0,
-    expenses: { rent: 0, salary: 0, delivery: 0, upgrade: 0, open_store: 0 },
+    expenses: { rent: 0, salary: 0, delivery: 0, upgrade: 0, open_store: 0, interest: 0 },
     opex: 0,
     investments: 0,
     withdrawals: 0,
+    deposits: 0,
+    loanNet: 0,
     result: 0,
     netCash: 0,
     salesCount: 0,
@@ -89,6 +95,12 @@ export function summarize(ops: Operation[], f: PeriodFilter): Summary {
       case 'withdrawal':
         s.withdrawals += -op.amount
         break
+      case 'deposit':
+        s.deposits += op.amount
+        break
+      case 'loan':
+        s.loanNet += op.amount
+        break
     }
     if (op.missed) for (const m of op.missed) s.unitsMissed += m.qty
   }
@@ -110,19 +122,22 @@ export function reconcile(state: GameState): ReconcileRow[] {
   const rows: ReconcileRow[] = []
   let sum = 0
   let owner = 0
+  let loan = 0
   let chainOk = true
   let prev = state.initialCash
   let revenue = 0
   for (const op of state.ops) {
     sum += op.amount
     owner += op.ownerDelta ?? 0
+    loan += op.loanDelta ?? 0
     if (Math.abs(prev + op.amount - op.cashAfter) > 1e-6) chainOk = false
     prev = op.cashAfter
     if (op.type === 'sale') revenue += op.amount
   }
   rows.push({ label: 'Касса = стартовые деньги + сумма всех операций', expected: money(state.initialCash + sum), actual: money(state.cash), ok: Math.abs(state.initialCash + sum - state.cash) < 1e-6 })
   rows.push({ label: 'В каждой операции «касса после» = предыдущая + сумма', expected: 'без разрывов', actual: chainOk ? 'без разрывов' : 'есть разрыв', ok: chainOk })
-  rows.push({ label: 'Кошелёк владельца = сумма выводов', expected: money(owner), actual: money(state.ownerWallet), ok: Math.abs(owner - state.ownerWallet) < 1e-6 })
+  rows.push({ label: 'Кошелёк владельца = выводы − вложения из кармана', expected: money(owner), actual: money(state.ownerWallet), ok: Math.abs(owner - state.ownerWallet) < 1e-6 })
+  rows.push({ label: 'Долг по кредиту = взято − погашено', expected: money(loan), actual: money(state.loan), ok: Math.abs(loan - state.loan) < 1e-6 })
   rows.push({ label: 'Выручка для условий развития = сумма продаж', expected: money(revenue), actual: money(state.totals.revenue), ok: Math.abs(revenue - state.totals.revenue) < 1e-6 })
 
   // Остатки: поставки (+) и продажи (−) по каждому магазину и товару

@@ -1,5 +1,5 @@
 import { STAGE_INFO } from '../engine/catalog'
-import { openStoreChecks, upgradeChecks } from '../engine/engine'
+import { fixedCosts, openStoreChecks, runwayDays, upgradeChecks } from '../engine/engine'
 import { summarize } from '../engine/reports'
 import type { GameState, Operation } from '../engine/types'
 import { fmt } from '../engine/engine'
@@ -27,6 +27,7 @@ export interface DaySummary {
   revenue: number
   purchases: number
   opex: number
+  investments: number
   result: number
   served: number
   missedCustomers: number
@@ -35,6 +36,12 @@ export interface DaySummary {
   autoUnits: number
   forecastMoves: { name: string; store: string; before: number; after: number }[]
   cash: number
+  /** предупреждения движка за этот день: минус в кассе, автозаказ не прошёл и т. п. */
+  warnings: { kind: 'warn' | 'bad'; text: string }[]
+  /** на сколько дней хватит свободных денег на аренду и зарплату */
+  runway: number
+  fixed: number
+  loan: number
 }
 
 export function daySummary(g: GameState, day: number): DaySummary {
@@ -54,7 +61,8 @@ export function daySummary(g: GameState, day: number): DaySummary {
     day,
     revenue: s.revenue,
     purchases: s.purchases,
-    opex: s.opex + s.investments,
+    opex: s.opex,
+    investments: s.investments,
     result: s.result,
     served: s.salesCount,
     missedCustomers: s.missedCount,
@@ -66,6 +74,14 @@ export function daySummary(g: GameState, day: number): DaySummary {
     autoUnits: auto.reduce((x, e) => x + e.qty, 0),
     forecastMoves: moves,
     cash: g.cash,
+    warnings: g.messages
+      .filter((m) => (m.day === day || m.day === day + 1) && (m.kind === 'warn' || m.kind === 'bad'))
+      .map((m) => ({ kind: m.kind as 'warn' | 'bad', text: m.text }))
+      .filter((m, i, a) => a.findIndex((x) => x.text === m.text) === i)
+      .slice(-4),
+    runway: runwayDays(g),
+    fixed: fixedCosts(g),
+    loan: g.loan,
   }
 }
 
@@ -79,11 +95,15 @@ export function shortOp(op: Operation): { text: string; tone: 'pos' | 'neg' | 'w
     case 'purchase':
       return { text: `Поставка +${op.lines.reduce((s, l) => s + l.qty, 0)} шт · −${fmt(-op.amount)} ₽`, tone: 'neg' }
     case 'expense':
-      return { text: `${{ rent: 'Аренда', salary: 'Зарплата', delivery: 'Доставка', upgrade: 'Ремонт', open_store: 'Новая точка' }[op.category!]} · −${fmt(-op.amount)} ₽`, tone: 'neg' }
+      return { text: `${{ rent: 'Аренда', salary: 'Зарплата', delivery: 'Доставка', upgrade: 'Ремонт', open_store: 'Новая точка', interest: 'Проценты' }[op.category!]} · −${fmt(-op.amount)} ₽`, tone: 'neg' }
     case 'investment':
       return { text: `${op.note} · −${fmt(-op.amount)} ₽`, tone: 'neg' }
     case 'withdrawal':
       return { text: `Владелец забрал ${fmt(op.ownerDelta!)} ₽`, tone: 'info' }
+    case 'deposit':
+      return { text: `Владелец вложил ${fmt(op.amount)} ₽`, tone: 'pos' }
+    case 'loan':
+      return { text: op.amount > 0 ? `Кредит +${fmt(op.amount)} ₽` : `Погашение кредита −${fmt(-op.amount)} ₽`, tone: 'info' }
   }
 }
 
@@ -99,7 +119,7 @@ export function tickCard(op: Operation): { title: string; amount: string; detail
       return { title: 'Поставка', amount: money(op.amount), detail: `+${op.lines.reduce((s, l) => s + l.qty, 0)} шт. на полки`, tone: 'neg' }
     case 'expense':
       return {
-        title: { rent: 'Аренда', salary: 'Зарплата', delivery: 'Доставка', upgrade: 'Ремонт', open_store: 'Новая точка' }[op.category!] ?? 'Расход',
+        title: { rent: 'Аренда', salary: 'Зарплата', delivery: 'Доставка', upgrade: 'Ремонт', open_store: 'Новая точка', interest: 'Проценты' }[op.category!] ?? 'Расход',
         amount: money(op.amount),
         detail: 'расход бизнеса',
         tone: 'neg',
@@ -108,5 +128,9 @@ export function tickCard(op: Operation): { title: string; amount: string; detail
       return { title: 'Вложение', amount: money(op.amount), detail: op.note ?? '', tone: 'neg' }
     case 'withdrawal':
       return { title: 'Владелец забрал', amount: `${fmt(op.ownerDelta!)} ₽`, detail: 'в карман, не расход', tone: 'info' }
+    case 'deposit':
+      return { title: 'Вложил из кармана', amount: money(op.amount), detail: 'не выручка', tone: 'pos' }
+    case 'loan':
+      return { title: op.amount > 0 ? 'Кредит банка' : 'Погашение кредита', amount: money(op.amount), detail: op.amount > 0 ? 'долг, не выручка' : 'долг меньше', tone: 'info' }
   }
 }

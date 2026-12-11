@@ -112,10 +112,11 @@ describe('массовая симуляция и сверка', () => {
     simulateDays(g, 20)
     allOk(g)
     expect(g.ops.length).toBeGreaterThan(500)
-    if (g.stage === 'stall') {
-      const r = upgradeToShop(g)
-      expect(r.ok).toBe(true)
+    // ремонт требует запаса на первые дни магазина: копим, пока не хватит
+    for (let i = 0; i < 20 && g.stage === 'stall'; i++) {
+      if (!upgradeToShop(g).ok) simulateDays(g, 1)
     }
+    expect(g.stage).toBe('shop')
     addRule(g, { name: 'Под прогноз в магазине', enabled: true, storeId: 's1', productId: '*', trigger: { kind: 'cover_below', days: 2 }, action: { kind: 'cover', days: 3 } })
     simulateDays(g, 40)
     withdraw(g, 5000)
@@ -199,9 +200,11 @@ describe('адаптация', () => {
     stockUp(g)
     const initial = forecastOf(g, 's1', 'water').initial
     const opsSnapshot = JSON.stringify(g.ops)
+    // без роботов склад пустеет, касса уходит в минус, и перемотка честно останавливается
     simulateDays(g, 25)
     const cell = forecastOf(g, 's1', 'water')
-    expect(cell.samples).toBe(25)
+    expect(cell.samples).toBe(g.day - 1)
+    expect(cell.samples).toBeGreaterThanOrEqual(10)
     expect(cell.value).not.toBe(initial)
     // прошлые операции те же
     expect(JSON.stringify(g.ops.slice(0, JSON.parse(opsSnapshot).length))).toBe(opsSnapshot)

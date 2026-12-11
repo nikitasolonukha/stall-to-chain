@@ -17,7 +17,10 @@ export function opIcon(op: Operation): UiIconName {
     case 'purchase':
       return 'truck'
     case 'withdrawal':
+    case 'deposit':
       return 'piggy'
+    case 'loan':
+      return 'coin'
     case 'investment':
       return 'flag'
     case 'expense':
@@ -25,7 +28,7 @@ export function opIcon(op: Operation): UiIconName {
   }
 }
 
-const TYPE_ICON: Record<OpType, UiIconName> = { sale: 'bag', missed: 'sad', purchase: 'truck', expense: 'store', investment: 'flag', withdrawal: 'piggy' }
+const TYPE_ICON: Record<OpType, UiIconName> = { sale: 'bag', missed: 'sad', purchase: 'truck', expense: 'store', investment: 'flag', withdrawal: 'piggy', deposit: 'piggy', loan: 'coin' }
 
 export function OpsTab({ game, rev }: { game: GameState; rev: number }) {
   const [f, setF] = useState<OpFilter>({ type: 'all', storeId: 'all', source: 'all', productId: 'all', fromDay: 1, toDay: 9999, search: '' })
