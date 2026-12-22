@@ -20,6 +20,8 @@ import {
   WEEKDAYS,
 } from './engine'
 import { cityEvening, cityTasks } from './city'
+import { pathEvening, pathMult, pathTasks } from './path'
+import { CITIES, regionsEvening, regionTasks } from './regions'
 import { INCIDENTS, incidentsEvening, makeIncident, resolveIncident } from './incidents'
 import { q, rivalEvening, rivalMult, rivalTasks, startRival } from './rival'
 import { summarize } from './reports'
@@ -60,6 +62,13 @@ export function newCampaign(): Campaign {
     delays: [],
     inspections: [],
     supplier: 'base',
+    path: null,
+    pathStores: [],
+    brands: [],
+    quality: 0,
+    rating: 4,
+    cities: [],
+    records: { value: 0, week: 0 },
     dc: null,
     stop: null,
   }
@@ -87,8 +96,10 @@ export const CHAPTERS: ChapterDef[] = [
   { n: 1, title: 'Ларёк', goal: 'Перестроить ларёк в магазин', news: 'Закупка, цены, первый робот. Каждый день — своя цель, иногда заходит оптовик.' },
   { n: 2, title: 'Магазин', goal: 'Открыть вторую точку', news: 'Десять товаров, цели недели, реклама и ярмарка по желанию.' },
   { n: 3, title: 'Сеть района', goal: 'Собрать сеть из 4 точек в разных районах', news: 'Для каждой точки выбираете участок: вокзал, спальный район, университет или бизнес-центр. У каждого свой спрос, аренда и выходные.' },
-  { n: 4, title: 'Конкурент', goal: 'Выдержать конкурента: закрыть, выкупить или держать его долю не выше 35% две недели', news: 'Рядом с вашей лучшей точкой открывается дискаунтер. Цена, карта лояльности или товары, которых у него нет. События теперь случаются сами.' },
+  { n: 4, title: 'Конкурент', goal: 'Выдержать конкурента: закрыть, выкупить или держать его долю не выше 35% 10 дней', news: 'Рядом с вашей лучшей точкой открывается дискаунтер. Цена, карта лояльности или товары, которых у него нет. События теперь случаются сами.' },
   { n: 5, title: 'Город', goal: 'Сеть из 8 точек, закупка дешевле, прибыль 450 000 ₽ за неделю', news: 'Ещё четыре точки — уже в городе, по 90 000 ₽. Можно перейти на оптовую базу (дешевле, но дольше везёт) или построить распределительный центр.' },
+  { n: 6, title: 'Свой путь', goal: 'Выбрать путь сети и довести его до конца, прибыль 650 000 ₽ за неделю', news: 'Развилка на всю игру: своя марка, доставка на дом или премиум. Каждый путь — свои вложения и своя цель; второе прохождение другим путём играется иначе.' },
+  { n: 7, title: 'Новые города', goal: 'Филиалы в трёх городах и стоимость сети 20 млн ₽', news: 'Заводской, Приморск и Столица: у каждого свой доход и цена входа. Кого поставить управляющим и когда расширять филиал — решать вам. Дальше — финал и свободная игра.' },
 ]
 
 /** Последняя глава, которая уже есть в игре. Дальше — «продолжение следует» */
@@ -139,6 +150,10 @@ export function chapterTasks(state: GameState, n = state.campaign.chapter, quick
       return rivalTasks(state, quick)
     case 5:
       return cityTasks(state, quick)
+    case 6:
+      return pathTasks(state, quick)
+    case 7:
+      return regionTasks(state)
     case 1:
       return [
         { label: 'Первая продажа', ok: state.totals.revenue > 0, current: state.totals.revenue > 0 ? 1 : 0, target: 1 },
@@ -183,6 +198,7 @@ export function checkChapter(state: GameState): void {
     c.chapterStart[c.chapter] = state.day
     if (c.chapter === 4) startRival(state)
     c.justFinished.push(done)
+    if (done === LAST_CHAPTER) grant(state, 'final')
     c.stars += 10
     const next = chapterDef(c.chapter)
     pushMessage(state, 'good', `Глава ${done} «${chapterDef(done)!.title}» пройдена: +10 звёзд.${next ? ` Глава ${next.n}: ${next.title}. ${next.goal}.` : ' Это всё, что есть в игре сейчас: дальше сеть работает в свободном режиме.'}`)
@@ -327,16 +343,23 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'stars25', title: '25 звёзд', text: 'Набрать 25 звёзд', decor: 'cat' },
   { id: 'rival_out', title: 'Улица наша', text: 'Конкурент закрылся после ценовой войны', decor: 'trophy' },
   { id: 'rival_buy', title: 'Поглощение', text: 'Выкупить точку конкурента' },
-  { id: 'loyal', title: 'Свои покупатели', text: 'Удержать долю конкурента не выше 35% две недели' },
+  { id: 'loyal', title: 'Свои покупатели', text: 'Удержать долю конкурента не выше 35% 10 дней' },
   { id: 'bulk', title: 'Опт', text: 'Перейти на оптовую базу' },
   { id: 'dc', title: 'Свой склад', text: 'Построить распределительный центр', decor: 'truck' },
   { id: 'eight', title: 'Сеть города', text: 'Собрать 8 точек', decor: 'balloons' },
+  { id: 'brand', title: 'Своя марка', text: 'Своя марка в трёх категориях' },
+  { id: 'delivery', title: 'Курьеры', text: 'Доставка на дом из пяти точек', decor: 'scooter' },
+  { id: 'premium', title: 'Премиум', text: 'Премиум-ремонт в четырёх точках' },
+  { id: 'city', title: 'Второй город', text: 'Открыть филиал в новом городе', decor: 'flag2' },
+  { id: 'three_cities', title: 'Три города', text: 'Филиалы во всех трёх городах' },
+  { id: 'final', title: 'От ларька до сети', text: 'Пройти все главы', decor: 'fireworks' },
   { id: 'showcase', title: 'Холодное', text: 'Поставить витрину с напитками или новый холодильник' },
 ]
 
 export function grant(state: GameState, id: string): void {
   const c = state.campaign
-  if (c.achievements[id]) return
+  // решения по событиям без своего достижения (жара, проверка…) коллекцию не пополняют
+  if (c.achievements[id] || !ACHIEVEMENTS.some((a) => a.id === id)) return
   c.achievements[id] = state.day
   const a = ACHIEVEMENTS.find((x) => x.id === id)
   if (a) pushMessage(state, 'good', `Достижение «${a.title}»${a.decor ? ': на улице появилось новое украшение' : ''}.`)
@@ -370,9 +393,30 @@ function makeEvent(state: GameState): GameEvent | null {
   if (d >= 8 && state.stage !== 'chain') kinds.push('fair')
   // с главы 4 — события, которые случаются сами, и выбор только в том, как ответить
   if (state.campaign.chapter >= 4) kinds.push(...INCIDENTS.filter((k) => k !== 'rival'), ...INCIDENTS.filter((k) => k !== 'rival'))
+  if (state.campaign.cities.length) kinds.push('branch', 'branch')
   if (!kinds.length) return null
   const kind = pick(kinds, hrand(state.seed, d, 31))
   if (INCIDENTS.includes(kind)) return makeIncident(state, kind)
+  if (kind === 'branch') {
+    const city = pick(state.campaign.cities, hrand(state.seed, d, 34))
+    const def = CITIES[city.id]
+    const cost = Math.round(def.base * 3)
+    return {
+      uid: state.nextId++,
+      kind,
+      day: d,
+      storeId: '*',
+      productId: city.id,
+      cost,
+      title: `Управляющий из города ${def.title}`,
+      text: `Управляющий филиала просит ${fmt(cost)} ₽ на местную рекламу: 14 дней доход филиала будет на 20% больше. Окупается, если доход филиала за две недели больше ${fmt(Math.round(cost / 0.2 / 14))} ₽ в день.`,
+      choices: [
+        { id: 'buy', label: `Дать ${fmt(cost)} ₽`, hint: 'доход филиала +20% на 14 дней' },
+        { id: 'skip', label: 'Отказать', hint: 'ничего не изменится' },
+      ],
+      fallback: 'skip',
+    }
+  }
   const uid = state.nextId++
   const store = pick(state.stores, hrand(state.seed, d, 32))
   if (kind === 'wholesale') {
@@ -481,6 +525,11 @@ export function resolveEvent(state: GameState, uid: number, choiceId: string, fo
     const goods = ['water', 'chips', 'gum', 'choco'].filter((id) => availableProducts(state).some((p) => p.id === id))
     addEffect(state, { storeId: ev.storeId, products: goods, mult: 1.8, from: ev.target!, to: ev.target!, label: 'Ярмарка' })
     message = `Место на ярмарке за вами: день ${ev.target}. Запаситесь водой и снеками`
+  } else if (ev.kind === 'branch' && choiceId === 'buy') {
+    expense(state, null, 'marketing', cost, `Реклама филиала ${CITIES[ev.productId as keyof typeof CITIES].title}`)
+    const city = c.cities.find((x) => x.id === ev.productId)
+    if (city) city.boostTo = state.day + 14
+    message = 'Филиал запускает рекламу'
   } else if (choiceId === 'skip') {
     message = 'Пропустили'
   }
@@ -497,7 +546,7 @@ export function addEffect(state: GameState, e: Effect): void {
 
 /** Множитель спроса от действующих эффектов. Без эффектов ровно 1 — расчёт спроса не меняется. */
 export function effectMult(state: GameState, storeId: string, productId: ProductId, day: number): number {
-  let m = rivalMult(state, storeId, productId, day)
+  let m = rivalMult(state, storeId, productId, day) * pathMult(state, storeId, productId)
   for (const e of state.campaign.effects) {
     if (day < e.from || day > e.to) continue
     if (e.storeId !== '*' && e.storeId !== storeId) continue
@@ -532,6 +581,8 @@ export function campaignEvening(state: GameState): void {
   rivalEvening(state)
   incidentsEvening(state)
   cityEvening(state)
+  pathEvening(state)
+  regionsEvening(state)
   // событие без решения: срабатывает вариант по умолчанию (для предложений — «отказаться»)
   for (const ev of [...c.events]) if (ev.day <= state.day) resolveEvent(state, ev.uid, ev.fallback, true)
   if (c.daily && c.daily.done === null) {

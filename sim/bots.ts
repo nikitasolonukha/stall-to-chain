@@ -35,11 +35,13 @@ import {
   unitCost,
 } from '../src/engine/engine'
 import { DISTRICTS } from '../src/engine/catalog'
-import { buildDC, DC_COST, DC_DAILY, dcSavingsEstimate, setSupplier } from '../src/engine/city'
+import { robotsExtraDay, buildDC, DC_COST, DC_DAILY, dcSavingsEstimate, setSupplier } from '../src/engine/city'
+import { BRAND_COST, BRAND_QUALITY_COST, choosePath, connectDelivery, DELIVERY_COST, launchBrand, PREMIUM_COST, raiseQuality, renovate } from '../src/engine/path'
+import { networkValue, CITIES, CITY_ORDER, type ManagerId, openCity, upgradeCity, upgradeCost } from '../src/engine/regions'
 import { buyLoyalty, buyoutCost, buyoutRival, LOYALTY_COST, setStorePriceLevel } from '../src/engine/rival'
 import { reconcile } from '../src/engine/reports'
 import { resolveEvent } from '../src/engine/campaign'
-import type { DistrictId, GameEvent, GameState, StoreState } from '../src/engine/types'
+import type { DistrictId, GameEvent, GameState, PathId, StoreState } from '../src/engine/types'
 
 export const T = { day: { 1: 120, 2: 60, 4: 30 } as Record<number, number>, rewind: 3, decision: 20, routine: 6 }
 
@@ -96,7 +98,12 @@ export class Run {
     if (!r.ok) this.stuck = true
     this.after()
   }
+  /** Стоимость сети на 120-й день — по ней сравниваем стратегии между собой */
+  value120: number | null = null
+  /** Не останавливаться раньше этого дня (для сравнения вариантов на одном дне) */
+  minDay = 0
   after() {
+    if (this.value120 === null && this.g.day >= 120) this.value120 = networkValue(this.g)
     if (this.g.cash < 0) this.bankrupt++
     if (this.g.stage === 'shop') this.mark('магазин')
     if (this.g.stage === 'chain') this.mark('сеть')
@@ -107,6 +114,8 @@ export class Run {
     if (this.g.campaign.chapter > 4) this.mark('глава 4')
     if (n >= 8) this.mark('8 точек')
     if (this.g.campaign.chapter > 5) this.mark('глава 5')
+    if (this.g.campaign.chapter > 6) this.mark('глава 6')
+    if (this.g.campaign.chapter > 7) this.mark('финал')
   }
 }
 
@@ -190,7 +199,69 @@ function tryGrow(r: Run, extra = 1, site: SitePick = pickYardThenSecond): boolea
   return false
 }
 
-const done = (r: Run) => r.g.campaign.chapter > 5
+const done = (r: Run) => r.g.campaign.chapter > 7 && r.g.day >= r.minDay
+
+/** Глава 6: путь бота и его доведение до цели главы */
+function pathPlay(r: Run, path: PathId) {
+  const g = r.g
+  const c = g.campaign
+  if (c.chapter < 6) return
+  const once = (key: string, fn: () => unknown) => {
+    if (r.flags.has(key)) return
+    r.flags.add(key)
+    fn()
+    r.decide()
+  }
+  if (!c.path) once('path', () => choosePath(g, path))
+  if (c.path === 'brand') {
+    // категории с наибольшими продажами
+    const bySales = [...new Set(availableProducts(g).map((p) => p.category))].sort(
+      (a, b) => catSold(g, b) - catSold(g, a),
+    )
+    for (const cat of bySales.slice(0, 3)) if (!c.brands.includes(cat) && availableCash(g) > BRAND_COST * 1.5) once(`brand-${cat}`, () => launchBrand(g, cat))
+    if (c.brands.length && c.quality < 2 && availableCash(g) > BRAND_QUALITY_COST * 2) once(`q${c.quality}`, () => raiseQuality(g))
+  } else if (c.path === 'delivery') {
+    // кнопка «Роботам запас +1 день» висит, пока рейтинг ниже 4,6: жмём раз в две недели, не больше трёх раз
+    const since6 = g.day - (c.chapterStart[6] ?? g.day)
+    for (const k of [14, 28, 42]) if (since6 >= k && c.rating < 4.6) once(`extra6-${k}`, () => robotsExtraDay(g))
+    const order = [...g.stores].sort((a, b) => Number(b.district === 'sleep' || b.district === 'office') - Number(a.district === 'sleep' || a.district === 'office'))
+    for (const st of order.slice(0, 5)) if (!c.pathStores.includes(st.id) && availableCash(g) > DELIVERY_COST * 2) once(`del-${st.id}`, () => connectDelivery(g, st.id))
+  } else if (c.path === 'premium') {
+    for (const st of g.stores.slice(0, 4))
+      if (!st.premium && availableCash(g) > PREMIUM_COST * 1.5)
+        once(`prem-${st.id}`, () => {
+          renovate(g, st.id)
+          setStorePriceLevel(g, st.id, 1.25)
+        })
+  }
+}
+
+function catSold(g: GameState, cat: string): number {
+  return availableProducts(g)
+    .filter((p) => p.category === cat)
+    .reduce((s, p) => s + (g.campaign.sold[p.id] ?? 0) * p.basePrice, 0)
+}
+
+/** Глава 7: города по порядку от дешёвого, расширение когда денег с запасом */
+function regionPlay(r: Run, manager: ManagerId, upgrade: boolean) {
+  const g = r.g
+  const c = g.campaign
+  if (c.chapter < 7) return
+  for (const id of CITY_ORDER) {
+    if (c.cities.some((x) => x.id === id)) continue
+    if (availableCash(g) > CITIES[id].cost * 1.2) {
+      openCity(g, id, manager)
+      r.decide()
+    }
+    break
+  }
+  if (upgrade)
+    for (const city of c.cities)
+      if (city.level < 2 && availableCash(g) > upgradeCost(city.id) * 2.5) {
+        upgradeCity(g, city.id)
+        r.decide()
+      }
+}
 
 type CityStyle = 'late-bulk' | 'dc' | 'bulk' | 'smart'
 /**
@@ -211,6 +282,8 @@ function cityPlay(r: Run, style: CityStyle) {
   }
   if (style === 'bulk' || style === 'smart') once('bulk', () => setSupplier(g, 'bulk'))
   if (style === 'late-bulk' && since >= 7) once('bulk', () => setSupplier(g, 'bulk'))
+  // новичок читает подсказку после перехода на опт и через пару дней добавляет запас
+  if (style === 'late-bulk' && since >= 10) once('extra', () => robotsExtraDay(g))
   if (style === 'dc' && since >= 21 && !c.dc) once('bulk', () => setSupplier(g, 'bulk'))
   if (style === 'smart')
     once('cover', () => {
@@ -277,6 +350,8 @@ export const oneRobot: Bot = {
       r.events(skipAll)
       answerRival(r, 'buyout')
       cityPlay(r, 'bulk')
+      pathPlay(r, 'brand')
+      regionPlay(r, 'local', false)
       r.rewind(1)
       r.sec -= T.rewind // один запуск перемотки до момента, когда можно расти
       if (tryGrow(r)) r.sec += T.rewind
@@ -297,6 +372,8 @@ export const novice: Bot = {
       r.events((x, ev) => (ev.kind === 'wholesale' ? ev.choices[0].id : ev.fallback))
       answerRival(r, 'late')
       cityPlay(r, 'late-bulk')
+      pathPlay(r, 'delivery')
+      regionPlay(r, 'local', false)
       if (!g.rules.length) {
         for (const s of g.stores) manualFill(r, s.id)
       }
@@ -332,6 +409,8 @@ export const cautious: Bot = {
       r.events((x, ev) => (ev.kind === 'wholesale' && availableCash(x) > (ev.cost ?? 0) * 3 ? ev.choices[0].id : ev.kind === 'inspection' ? 'prepare' : ev.fallback))
       answerRival(r, 'loyalty')
       cityPlay(r, 'dc')
+      pathPlay(r, 'premium')
+      regionPlay(r, 'local', true)
       tryGrow(r, 1.5, pickCheap)
       r.liveDay(4)
       if (done(r)) break
@@ -358,6 +437,8 @@ export const greedy: Bot = {
       r.events((x, ev) => ev.choices[0].id)
       answerRival(r, 'buyout')
       cityPlay(r, 'bulk')
+      pathPlay(r, 'brand')
+      regionPlay(r, 'team', true)
       // кредит на рост: берёт недостающее, если остальные условия выполнены
       const checks = g.stage === 'stall' ? upgradeChecks(g) : openStoreChecks(g)
       const moneyCheck = checks[checks.length - (g.stage === 'stall' ? 1 : 2)]
@@ -383,8 +464,9 @@ export const greedy: Bot = {
 }
 
 /** Лучший: робот, цены по эластичности, кредит ровно на рост, растёт при первой возможности */
-export const best: Bot = {
-  name: 'лучший',
+export function makeBest(path: PathId, rival: RivalStyle, name = 'лучший'): Bot {
+  return {
+  name,
   play(r, maxDays) {
     const g = r.g
     firstStock(r)
@@ -404,8 +486,10 @@ export const best: Bot = {
     let stores = g.stores.length
     while (g.day < maxDays && !r.stuck) {
       r.events((x, ev) => smartIncident(x, ev) || (ev.kind === 'ad' && x.stage === 'stall' ? 'skip' : ev.choices[0].id))
-      answerRival(r, 'war')
+      answerRival(r, rival)
       cityPlay(r, 'smart')
+      pathPlay(r, path)
+      regionPlay(r, 'team', true)
       const checks = g.stage === 'stall' ? upgradeChecks(g) : openStoreChecks(g)
       const moneyIdx = g.stage === 'stall' ? 2 : 3
       if (checks.every((c, i) => i === moneyIdx || c.ok) && !checks[moneyIdx].ok) {
@@ -428,6 +512,9 @@ export const best: Bot = {
     }
   },
 }
+}
+
+export const best = makeBest('delivery', 'war')
 
 export const BOTS: Bot[] = [novice, cautious, greedy, oneRobot, best]
 
@@ -437,6 +524,7 @@ export interface RunResult {
   days: number
   minutes: number
   milestones: Milestone[]
+  value120: number
   decisions: number
   maxGapMin: number
   bankrupt: number
@@ -467,5 +555,6 @@ export function runBot(bot: Bot, seed: number, maxDays = 200): RunResult {
     cash: r.g.cash,
     netWorth: r.g.cash + r.g.ownerWallet - r.g.loan,
     reconcileOk: reconcile(r.g).every((x) => x.ok),
+    value120: r.value120 ?? networkValue(r.g),
   }
 }

@@ -70,6 +70,7 @@ export function describeOp(op: Operation, storeName: (id: string | null) => stri
   const where = op.storeId ? ` · ${storeName(op.storeId)}` : ''
   switch (op.type) {
     case 'sale': {
+      if (!op.lines.length) return op.note ?? 'Доход филиала в другом городе'
       const goods = op.lines.map((l) => `${pname(l.productId)} ×${-l.qty} по ${fmt(l.unitPrice)} ₽ (осталось ${l.stockAfter})`).join(', ')
       const miss = op.missed ? `. Не нашлось: ${op.missed.map((m) => `${pname(m.productId)} ×${m.qty}`).join(', ')}` : ''
       return `Продажа${where}: ${goods}${miss}. Касса ${signed(op.amount)} → ${rub(op.cashAfter)}`

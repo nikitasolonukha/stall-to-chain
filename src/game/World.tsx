@@ -421,6 +421,54 @@ function Decor({ got, x, w, shop, lampsOn }: { got: Record<string, number>; x: n
           <path d="M-52 -18 v18 M12 -18 v18" />
         </g>
       )}
+      {has('rival_out') && (
+        <g transform={`translate(${x + w - 40} ${roof - 2})`}>
+          <path d="M-12 -30 h24 v8 q0 14 -12 16 q-12 -2 -12 -16 z" fill="#f5b700" />
+          <path d="M-12 -26 q-10 0 -8 8 q2 6 8 4 M12 -26 q10 0 8 8 q-2 6 -8 4" fill="none" strokeWidth="2" />
+          <rect x="-4" y="-6" width="8" height="6" fill="#c8901a" />
+        </g>
+      )}
+      {has('dc') && (
+        <g transform="translate(850 384)">
+          <rect x="0" y="-34" width="46" height="30" rx="3" fill="#f3e3c3" />
+          <path d="M46 -26 h16 l10 12 v10 h-26 z" fill="#3f7fbf" />
+          <circle cx="14" cy="-2" r="7" fill="#3b2a1a" />
+          <circle cx="58" cy="-2" r="7" fill="#3b2a1a" />
+          <text x="23" y="-15" textAnchor="middle" stroke="none" style={{ fontSize: 11, fontWeight: 800 }} fill="#3b2a1a">РЦ</text>
+        </g>
+      )}
+      {has('eight') && (
+        <g transform={`translate(${x - 70} 300)`}>
+          {[['#e2553e', -8, 0], ['#3f7fbf', 8, -10], ['#f5b700', 0, -22]].map(([c, dx, dy]) => (
+            <g key={String(c)}>
+              <path d={`M${dx} ${Number(dy) + 14} q-4 30 4 70`} fill="none" strokeWidth="1.5" />
+              <ellipse cx={dx} cy={dy} rx="10" ry="13" fill={String(c)} />
+            </g>
+          ))}
+        </g>
+      )}
+      {has('delivery') && (
+        <g transform={`translate(${x + w + 40} 384)`}>
+          <path d="M-18 -10 h26 l8 -14 h6" fill="none" strokeWidth="3" />
+          <rect x="-24" y="-30" width="20" height="16" rx="2" fill="#e2553e" />
+          <circle cx="-18" cy="-4" r="7" fill="#3b2a1a" />
+          <circle cx="16" cy="-4" r="7" fill="#3b2a1a" />
+        </g>
+      )}
+      {has('city') && (
+        <g transform={`translate(${x + w - 10} ${roof - 4})`}>
+          <rect x="-2" y="-54" width="4" height="54" fill="#5d6b7a" />
+          <path d="M2 -52 h28 l-7 8 7 8 h-28 z" fill="#3f7fbf" />
+        </g>
+      )}
+      {has('final') && lampsOn && (
+        <g transform="translate(600 70)" strokeWidth="2">
+          {Array.from({ length: 10 }, (_, i) => {
+            const a = (i / 10) * Math.PI * 2
+            return <path key={i} d={`M${Math.cos(a) * 8} ${Math.sin(a) * 8} L${Math.cos(a) * 34} ${Math.sin(a) * 34}`} stroke={['#ffe08a', '#ff8fa3', '#8fd3ff'][i % 3]} />
+          })}
+        </g>
+      )}
       {has('stars25') && (
         <g transform={`translate(${x + 30} ${shop ? 150 : 232})`}>
           <path d="M-14 0 q0 -16 14 -16 q14 0 14 16 z" fill="#5d6b7a" />

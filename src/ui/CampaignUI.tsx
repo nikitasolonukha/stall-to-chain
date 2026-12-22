@@ -1,11 +1,15 @@
+import { useState } from 'react'
 // Интерфейс кампании: событие с выбором, завершение главы, экран возвращения, цель дня на сцене,
 // раздел «Глава» и «Коллекция» в окне развития.
 
-import { buildDC, CITY_CHAPTER, DC_COST, DC_DAILY, dcSavingsEstimate, setSupplier, SUPPLIERS } from '../engine/city'
+import { BRAND_COST, BRAND_DEMAND, BRAND_QUALITY_COST, choosePath, connectDelivery, COURIER_DAILY, DELIVERY_COST, launchBrand, PATH_CHAPTER, PATHS, PREMIUM_COST, premiumIndex, raiseQuality, renovate } from '../engine/path'
+import { availableProducts } from '../engine/engine'
+import { CITIES, CITY_ORDER, finaleStats, LEVEL_MULT, MANAGERS, type ManagerId, networkValue, openCity, REGION_CHAPTER, upgradeCity, upgradeCost, cityIncome } from '../engine/regions'
+import { robotsCover, robotsExtraDay, buildDC, CITY_CHAPTER, DC_COST, DC_DAILY, dcSavingsEstimate, setSupplier, SUPPLIERS } from '../engine/city'
 import { q, buyLoyalty, buyoutCost, buyoutRival, dropLoyalty, LOYALTY_COST, LOYALTY_FEE, myIndex, setStorePriceLevel, WIN_SHARE, WIN_STREAK } from '../engine/rival'
 import { ACHIEVEMENTS, CHAPTERS, LAST_CHAPTER, chapterDef, chapterTasks, goalProgress, nearestTask, resolveEvent, type Task } from '../engine/campaign'
 import { availableCash, fmt } from '../engine/engine'
-import type { GameEvent, GameState, Goal, SupplierId } from '../engine/types'
+import type { GameEvent, GameState, Goal, PathId, SupplierId } from '../engine/types'
 import { UiIcon } from '../game/icons'
 import { act } from '../store'
 import { rub } from './format'
@@ -85,15 +89,48 @@ export function ChapterModal({ game, n, onClose }: { game: GameState; n: number;
             <span className="small muted">{next.news}</span>
           </div>
         ) : (
-          <div className="chapter-next">
-            <b>Сеть района собрана</b>
-            <span>Следующие главы — конкурент, город и свой путь — в разработке. Сеть продолжает работать: цели дня и недели, события и коллекция остаются.</span>
-          </div>
+          <Finale game={game} />
         )}
         <button className="gbtn green big" onClick={onClose} autoFocus>
           Дальше
         </button>
       </div>
+    </div>
+  )
+}
+
+/** Финал кампании: итоги и что дальше в свободной игре */
+function Finale({ game }: { game: GameState }) {
+  const f = finaleStats(game)
+  return (
+    <div className="chapter-next finale">
+      <b>От ларька до сети — за {f.days} дн.</b>
+      <div className="finale-grid">
+        <div className="tile">
+          <span className="small muted">Стоимость сети</span>
+          <b>{rub(f.value)}</b>
+        </div>
+        <div className="tile">
+          <span className="small muted">Выручка за всё время</span>
+          <b>{rub(f.revenue)}</b>
+        </div>
+        <div className="tile">
+          <span className="small muted">Точки и города</span>
+          <b>
+            {f.stores} точек · {f.cities} города
+          </b>
+        </div>
+        <div className="tile">
+          <span className="small muted">Звёзды и достижения</span>
+          <b>
+            ★ {f.stars} · {f.achievements} из {ACHIEVEMENTS.length}
+          </b>
+        </div>
+      </div>
+      <span>
+        Путь: {f.path ? PATHS[f.path].title : '—'}. Решений по событиям: {f.decisions}. Дальше — свободная игра: цели недели, события и рекорды остаются. Другой путь в главе 6 — повод начать
+        заново.
+      </span>
     </div>
   )
 }
@@ -346,7 +383,7 @@ export function RivalSection({ game }: { game: GameState }) {
             </button>
           </div>
           <p className="small muted">
-            Карта: доля его покупателей меньше на 30%, но каждый вечер {LOYALTY_FEE * 100}% выручки сети уходит на скидки. Выкуп: дорого, зато сразу, и поток вашей точки +10% навсегда.
+            Карта: доля его покупателей меньше на 40%, но пока он рядом, каждый вечер {LOYALTY_FEE * 100}% выручки сети уходит на скидки. 10 дней его доли не выше 35% — он уходит. Ценовая война: когда его бюджет кончится, поток вашей точки +5% навсегда. Выкуп: дорого, зато сразу, поток +4%.
           </p>
         </>
       )}
@@ -374,6 +411,12 @@ export function CitySection({ game }: { game: GameState }) {
           </button>
         ))}
       </div>
+      <p className="small muted">
+        Запас роботов «под прогноз»: {robotsCover(game) ?? '—'} дн.{c.supplier === 'bulk' && !c.dc ? ' С оптовой базой поставка идёт на день дольше — запаса нужно на день больше.' : ''}
+      </p>
+      <button className="gbtn" onClick={() => act((g) => robotsExtraDay(g))}>
+        Роботам запас +1 день
+      </button>
       {c.dc ? (
         <p className="small">
           Распределительный центр работает с {c.dc.day}-го дня: доставка бесплатная, закупка на 4% дешевле. Содержание {rub(DC_DAILY)} в день.
@@ -389,6 +432,157 @@ export function CitySection({ game }: { game: GameState }) {
           </button>
         </>
       )}
+    </section>
+  )
+}
+
+/** Глава 6: развилка и её действия */
+export function PathSection({ game }: { game: GameState }) {
+  const c = game.campaign
+  const [pick, setPick] = useState<PathId | null>(null)
+  if (c.chapter < PATH_CHAPTER) return null
+  const cats = [...new Set(availableProducts(game).map((p) => p.category))]
+  return (
+    <section className="quest path-quest">
+      <h3 className="sec-title">
+        <UiIcon name="flag" size={26} /> Свой путь{c.path ? `: ${PATHS[c.path].title}` : ''}
+      </h3>
+      {!c.path ? (
+        <>
+          <p className="small muted">Выбирается один раз за игру. Цель главы зависит от пути.</p>
+          <div className="sites" role="radiogroup" aria-label="Путь сети">
+            {(Object.keys(PATHS) as PathId[]).map((id) => (
+              <button key={id} role="radio" aria-checked={pick === id} className={`site ${pick === id ? 'on' : ''}`} onClick={() => setPick(id)}>
+                <b className="site-title">{PATHS[id].title}</b>
+                <span className="small">{PATHS[id].text}</span>
+                <span className="small muted">Цель: {PATHS[id].how.toLowerCase()}.</span>
+              </button>
+            ))}
+          </div>
+          <button className="gbtn green" disabled={!pick} onClick={() => pick && act((g) => choosePath(g, pick))}>
+            {pick ? `Выбрать «${PATHS[pick].title}» навсегда` : 'Выберите путь'}
+          </button>
+        </>
+      ) : c.path === 'brand' ? (
+        <>
+          <p className="small muted">
+            Закупка товаров марки на 10% дешевле. Спрос на них сейчас {Math.round(BRAND_DEMAND[c.quality] * 100)}% от обычного (качество {c.quality} из 2).
+          </p>
+          <div className="path-grid">
+            {cats.map((cat) => (
+              <button key={cat} className={`gbtn ${c.brands.includes(cat) ? 'green' : ''}`} disabled={c.brands.includes(cat)} onClick={() => act((g) => launchBrand(g, cat))}>
+                {c.brands.includes(cat) ? `✓ ${cat}` : `${cat} — ${rub(BRAND_COST)}`}
+              </button>
+            ))}
+          </div>
+          {c.quality < 2 && (
+            <button className="gbtn" disabled={!c.brands.length} onClick={() => act((g) => raiseQuality(g))}>
+              Поднять качество до {c.quality + 1} за {rub(BRAND_QUALITY_COST)}
+            </button>
+          )}
+        </>
+      ) : c.path === 'delivery' ? (
+        <>
+          <p className="small muted">
+            Рейтинг {c.rating.toFixed(2).replace('.', ',')} из 5: растёт, когда в подключённых точках почти никто не уходит ни с чем, и падает, когда полки пустые. Курьеры — {rub(COURIER_DAILY)} в день на точку.
+          </p>
+          {c.rating < 4.6 && (
+            <button className="gbtn" onClick={() => act((g) => robotsExtraDay(g))}>
+              Роботам запас +1 день (сейчас {robotsCover(game) ?? '—'} дн.)
+            </button>
+          )}
+          <div className="path-grid">
+            {game.stores.map((st) => {
+              const on = c.pathStores.includes(st.id)
+              return (
+                <button key={st.id} className={`gbtn ${on ? 'green' : ''}`} disabled={on} onClick={() => act((g) => connectDelivery(g, st.id))}>
+                  {on ? `✓ ${st.name}` : `${st.name} — ${rub(DELIVERY_COST)}`}
+                </button>
+              )
+            })}
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="small muted">
+            В точках с ремонтом цены почти не отпугивают покупателей. Средний уровень цен в них: {Math.round(premiumIndex(game) * 100)}% — поднимите в окне «Склад» или кнопками ниже.
+          </p>
+          <div className="path-grid">
+            {game.stores.map((st) => (
+              <div key={st.id} className="path-store">
+                <b className="small">{st.name}</b>
+                {st.premium ? (
+                  <span className="rival-prices">
+                    {[1.1, 1.2, 1.3].map((k) => (
+                      <button key={k} className="gbtn" onClick={() => act((g) => setStorePriceLevel(g, st.id, k))}>
+                        {Math.round(k * 100)}%
+                      </button>
+                    ))}
+                  </span>
+                ) : (
+                  <button className="gbtn" onClick={() => act((g) => renovate(g, st.id))}>
+                    Ремонт за {rub(PREMIUM_COST)}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** Глава 7: филиалы в новых городах */
+export function RegionSection({ game }: { game: GameState }) {
+  const c = game.campaign
+  const [manager, setManager] = useState<ManagerId>('local')
+  if (c.chapter < REGION_CHAPTER) return null
+  return (
+    <section className="quest region-quest">
+      <h3 className="sec-title">
+        <UiIcon name="chain" size={26} /> Новые города
+      </h3>
+      <p className="small muted">
+        Стоимость сети сейчас {rub(networkValue(game))}{c.records.week > 0 ? ` · рекорд недели ${rub(c.records.week)}` : ''}. Доход филиала приходит в кассу каждый вечер.
+      </p>
+      <div className="small-title">Кого ставить управляющим в новый филиал</div>
+      <div className="sites" role="radiogroup" aria-label="Управляющий">
+        {(Object.keys(MANAGERS) as ManagerId[]).map((id) => (
+          <button key={id} role="radio" aria-checked={manager === id} className={`site ${manager === id ? 'on' : ''}`} onClick={() => setManager(id)}>
+            <b className="site-title">{MANAGERS[id].title}</b>
+            <span className="small">{MANAGERS[id].text}</span>
+          </button>
+        ))}
+      </div>
+      <div className="path-grid">
+        {CITY_ORDER.map((id) => {
+          const def = CITIES[id]
+          const city = c.cities.find((x) => x.id === id)
+          return (
+            <div key={id} className="path-store city-card">
+              <b>{def.title}</b>
+              <span className="small muted">{def.text}</span>
+              {city ? (
+                <>
+                  <span className="small">
+                    Уровень {city.level} · {MANAGERS[city.manager].title.toLowerCase()} · сегодня около {rub(cityIncome(game, id))}
+                  </span>
+                  {city.level < LEVEL_MULT.length - 1 && (
+                    <button className="gbtn" onClick={() => act((g) => upgradeCity(g, id))}>
+                      Расширить за {rub(upgradeCost(id))}
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button className="gbtn green" onClick={() => act((g) => openCity(g, id, manager))}>
+                  Открыть за {rub(def.cost)}
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </section>
   )
 }

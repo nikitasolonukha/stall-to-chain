@@ -37,7 +37,7 @@ export function makeIncident(state: GameState, kind: EventKind): GameEvent | nul
         `Рядом открывается «${RIVAL_NAME}»`,
         `Через 3 дня рядом с ${q(getStore(state, r.storeId).name)} откроется дискаунтер: цены на 8% ниже рекомендованных. Он заберёт часть покупателей по своим товарам; сыра, яблок, пиццы и хозтоваров у него нет. Каждое воскресенье он подстраивает цены под ваши.`,
         [
-          { id: 'loyalty', label: `Карта лояльности за ${fmt(LOYALTY_COST)} ₽`, hint: `его доля меньше на 30%; ${LOYALTY_FEE * 100}% выручки каждый вечер на скидки`, cost: LOYALTY_COST },
+          { id: 'loyalty', label: `Карта лояльности за ${fmt(LOYALTY_COST)} ₽`, hint: `его доля меньше на 40%; ${LOYALTY_FEE * 100}% выручки каждый вечер на скидки`, cost: LOYALTY_COST },
           { id: 'skip', label: 'Посмотрим, что он сделает', hint: 'цены и карту можно поменять позже в окне «Развитие»' },
         ],
         'skip',

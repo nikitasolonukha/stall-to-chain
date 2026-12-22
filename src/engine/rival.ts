@@ -14,20 +14,24 @@ export const q = (name: string) => (name.includes('«') ? name : `«${name}»`)
 /** Чего у дискаунтера нет: свежий сыр и фрукты, заморозка, хозтовары */
 export const RIVAL_SKIPS: ProductId[] = ['cheese', 'apples', 'pizza', 'soap']
 export const RIVAL_BUDGET = 120000
+/** Больше этого он не копит: выкуп не дороже 800 000 ₽ */
+export const RIVAL_BUDGET_MAX = 300000
 export const RIVAL_NAME = 'Копейка'
 export const LOYALTY_COST = 40000
-export const LOYALTY_FEE = 0.02
+export const LOYALTY_FEE = 0.015
 /** Доля конкурента: 0,4 × (ваш индекс цен / его)², с картой лояльности ×0,7; от 5% до 70% */
-const LOYALTY_SHARE = 0.7
+const LOYALTY_SHARE = 0.6
 /** Выкуп его точки: база плюс то, что у него осталось */
 export const BUYOUT_BASE = 200000
-/** Покупатели выкупленной точки переходят к вам: поток вашей точки рядом +10% навсегда */
-export const BUYOUT_BONUS = 1.1
+/** Ценовая война выиграна: поток точки рядом +5% навсегда */
+export const WAR_BONUS = 1.05
+/** Покупатели выкупленной точки переходят к вам: поток вашей точки рядом +4% навсегда */
+export const BUYOUT_BONUS = 1.04
 const SHARE_BASE = 0.4
 const SHARE_MAX = 0.7
 const SHARE_MIN = 0.05
 export const WIN_SHARE = 0.35
-export const WIN_STREAK = 14
+export const WIN_STREAK = 10
 
 export function rivalCarries(productId: ProductId): boolean {
   return !RIVAL_SKIPS.includes(productId)
@@ -85,6 +89,18 @@ export function startRival(state: GameState): void {
   pushMessage(state, 'warn', `Через 3 дня рядом с ${q(best.name)} откроется дискаунтер «${RIVAL_NAME}»: цены на 8% ниже рекомендованных. Сыра, яблок, пиццы и хозтоваров у него нет.`)
 }
 
+function closeRival(state: GameState, text: string): void {
+  const r = state.campaign.rival!
+  r.closed = state.day
+  r.share = 0
+  if (r.loyalty) {
+    r.loyalty = false
+    text += ' Карта лояльности отключена: процент с выручки больше не списывается.'
+  }
+  pushMessage(state, 'good', text)
+  state.campaign.stop = 'Конкурент закрылся'
+}
+
 /** Вечер: доля, бюджет конкурента, плата за карту лояльности, реакция на цены по воскресеньям */
 export function rivalEvening(state: GameState): void {
   const r = state.campaign.rival
@@ -101,14 +117,17 @@ export function rivalEvening(state: GameState): void {
   r.share = Math.round(rivalShare(state, store, r) * 1000) / 1000
   r.streak = r.share <= WIN_SHARE ? r.streak + 1 : 0
   // его деньги: выручка по доле минус скидка (чем дешевле, тем больше теряет) и аренда
-  r.budget = Math.round(r.budget + r.share * 20000 - Math.max(0, 1 - r.priceIdx) * 80000 - 3000)
-  if (r.streak === WIN_STREAK) grant(state, 'loyal')
+  r.budget = Math.min(RIVAL_BUDGET_MAX, Math.round(r.budget + r.share * 20000 - Math.max(0, 1 - r.priceIdx) * 80000 - 3000))
+  if (r.streak >= WIN_STREAK) {
+    // 10 дней без покупателей — он уходит; карта лояльности больше не нужна
+    closeRival(state, `${q(r.name)} ушёл: 10 дней покупатели ${q(store.name)} выбирали вас.`)
+    grant(state, 'loyal')
+    return
+  }
   if (r.budget <= 0) {
-    r.closed = state.day
-    r.share = 0
-    pushMessage(state, 'good', `${q(r.name)} закрылся: ценовая война съела его бюджет. Покупатели ${q(store.name)} снова ваши.`)
+    closeRival(state, `${q(r.name)} закрылся: ценовая война съела его бюджет. Покупатели запомнили ваши цены — поток ${q(store.name)} +${Math.round((WAR_BONUS - 1) * 100)}% навсегда.`)
+    addEffect(state, { storeId: r.storeId, products: '*', mult: WAR_BONUS, from: state.day + 1, to: 1_000_000, label: 'Покупатели запомнили ваши цены' })
     grant(state, 'rival_out')
-    state.campaign.stop = 'Конкурент закрылся'
     return
   }
   if (weekdayIndex(state.day) === 6) {
@@ -140,12 +159,12 @@ export function buyLoyalty(state: GameState): ActionResult {
   if (availableCash(state) < LOYALTY_COST) return { ok: false, error: `Не хватает денег: нужно ${fmt(LOYALTY_COST)} ₽, свободно ${fmt(Math.max(0, availableCash(state)))} ₽` }
   recordOp(state, { type: 'investment', storeId: null, source: 'player', lines: [], amount: -LOYALTY_COST, category: 'equipment', note: 'Карта лояльности: карты, касса, приложение' })
   r.loyalty = true
-  pushMessage(state, 'good', `Карта лояльности запущена: доля ${q(r.name)} станет меньше на 30%. Каждый вечер ${LOYALTY_FEE * 100}% выручки уходит на скидки по карте.`)
+  pushMessage(state, 'good', `Карта лояльности запущена: доля ${q(r.name)} станет меньше на 40%. Каждый вечер ${LOYALTY_FEE * 100}% выручки уходит на скидки по карте.`)
   return { ok: true, message: 'Карта лояльности запущена' }
 }
 
 export function buyoutCost(state: GameState): number {
-  return BUYOUT_BASE + Math.max(0, state.campaign.rival?.budget ?? 0)
+  return BUYOUT_BASE + 2 * Math.max(0, state.campaign.rival?.budget ?? 0)
 }
 
 /** Выкупить точку конкурента: дорого, зато сразу и навсегда, а его покупатели переходят к вам */
@@ -158,9 +177,9 @@ export function buyoutRival(state: GameState): ActionResult {
   recordOp(state, { type: 'investment', storeId: r.storeId, source: 'player', lines: [], amount: -cost, category: 'equipment', note: `Выкуп точки ${q(r.name)}` })
   r.closed = state.day
   r.share = 0
-  addEffect(state, { storeId: r.storeId, products: '*', mult: BUYOUT_BONUS, from: state.day + 1, to: 1_000_000, label: `Покупатели ${q(r.name)}: поток +10%` })
+  addEffect(state, { storeId: r.storeId, products: '*', mult: BUYOUT_BONUS, from: state.day + 1, to: 1_000_000, label: `Покупатели ${q(r.name)}: поток +4%` })
   grant(state, 'rival_buy')
-  pushMessage(state, 'good', `Точка ${q(r.name)} ваша: его покупатели теперь ходят в ${q(getStore(state, r.storeId).name)}, поток там +10%.`)
+  pushMessage(state, 'good', `Точка ${q(r.name)} ваша: его покупатели теперь ходят в ${q(getStore(state, r.storeId).name)}, поток там +4%.`)
   return { ok: true, message: `Выкупили ${q(r.name)} за ${fmt(cost)} ₽` }
 }
 

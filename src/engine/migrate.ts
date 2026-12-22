@@ -1,7 +1,7 @@
 // Перевод сохранений старых версий в текущую. Чистая функция без времени и случайности:
 // метку архива для сохранений без неё передаёт вызывающий (store.ts), тесты передают свою.
 
-import { newCampaign } from './campaign'
+import { ACHIEVEMENTS, newCampaign } from './campaign'
 import { startRival } from './rival'
 import { compactOps } from './reports'
 import { JOURNAL_DAYS } from './engine'
@@ -56,6 +56,15 @@ export function migrateSave(saved: GameState, archiveId: string): number {
   s.campaign.inspections ??= []
   s.campaign.supplier ??= 'base'
   s.campaign.dc ??= null
+  s.campaign.path ??= null
+  s.campaign.pathStores ??= []
+  s.campaign.brands ??= []
+  s.campaign.quality ??= 0
+  s.campaign.rating ??= 4
+  s.campaign.cities ??= []
+  s.campaign.records ??= { value: 0, week: 0 }
+  // ранние сборки версии 2 записывали в коллекцию и решения без своего достижения
+  for (const id of Object.keys(s.campaign.achievements)) if (!ACHIEVEMENTS.some((a) => a.id === id)) delete s.campaign.achievements[id]
   s.schema = SAVE_SCHEMA
   // огромный журнал старого сохранения сразу сворачиваем; его чеки уходят в архив, а не теряются
   return compactOps(s, s.day - 1 - JOURNAL_DAYS)

@@ -7,6 +7,7 @@
 import { PRODUCTS } from './catalog'
 import { grant, type Task, weekResult } from './campaign'
 import { availableCash, expense, fmt, pushMessage, recordOp } from './engine'
+import { brandCostMult } from './path'
 import type { ActionResult, GameState, ProductId, StoreState, SupplierId } from './types'
 
 export const CITY_CHAPTER = 5
@@ -43,7 +44,7 @@ export function procurementMult(state: GameState, productId: ProductId): number 
   }
   if (c.supplier === 'bulk') m *= BULK_DISCOUNT
   if (c.dc) m *= DC_DISCOUNT
-  return m
+  return m * brandCostMult(state, productId)
 }
 
 /** На сколько дней дольше идёт обычная поставка: оптовая база без РЦ — +1 день */
@@ -61,7 +62,7 @@ export function setSupplier(state: GameState, id: SupplierId): ActionResult {
   if (state.campaign.supplier === id) return { ok: true, message: 'Уже работаете с ним' }
   state.campaign.supplier = id
   if (id === 'bulk') grant(state, 'bulk')
-  return { ok: true, message: `${SUPPLIERS[id].title}: новые заказы — по его условиям` }
+  return { ok: true, message: `${SUPPLIERS[id].title}: новые заказы — по его условиям${id === 'bulk' && !state.campaign.dc ? '. Поставки идут на день дольше — добавьте роботам запас на день («Развитие» → «Закупка сети»)' : ''}` }
 }
 
 export function buildDC(state: GameState): ActionResult {
@@ -107,4 +108,24 @@ export function cityTasks(state: GameState, quick = false): Task[] {
     { label: 'Закупка дешевле: оптовая база или свой РЦ', ok: cheaper, current: cheaper ? 1 : 0, target: 1 },
     { label: 'Прибыль сети за последние 7 дней', ok: week >= 450000, current: Math.round(week), target: 450000, unit: '₽' },
   ]
+}
+
+/** Роботам «под прогноз» запас на день больше: порог и цель заказа +1 день (до 6 дней) */
+export function robotsExtraDay(state: GameState): ActionResult {
+  let n = 0
+  for (const r of state.rules) {
+    if (r.trigger.kind === 'cover_below' && r.action.kind === 'cover' && r.action.days < 6) {
+      r.trigger = { kind: 'cover_below', days: r.trigger.days + 1 }
+      r.action = { kind: 'cover', days: r.action.days + 1 }
+      n++
+    }
+  }
+  if (!n) return { ok: false, error: 'Нет роботов «под прогноз», которым можно добавить запас' }
+  return { ok: true, message: `Запас +1 день у ${n} ${n === 1 ? 'робота' : 'роботов'}: заказывают раньше и больше` }
+}
+
+/** Самый короткий запас среди роботов «под прогноз» (для подсказки) */
+export function robotsCover(state: GameState): number | null {
+  const ds = state.rules.filter((r) => r.enabled && r.action.kind === 'cover').map((r) => (r.action as { days: number }).days)
+  return ds.length ? Math.min(...ds) : null
 }

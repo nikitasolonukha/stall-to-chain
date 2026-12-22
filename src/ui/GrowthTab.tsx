@@ -8,7 +8,7 @@ import { UiIcon, type UiIconName } from '../game/icons'
 import { checkRatio } from '../game/progress'
 import { act } from '../store'
 import { Advisor } from './kit'
-import { ChapterSection, CitySection, CollectionSection, DecisionsList, RivalSection } from './CampaignUI'
+import { ChapterSection, CitySection, CollectionSection, DecisionsList, PathSection, RegionSection, RivalSection } from './CampaignUI'
 
 const STAGE_ICON: Record<StageId, UiIconName> = { stall: 'store', shop: 'store', chain: 'chain' }
 
@@ -43,6 +43,8 @@ export function GrowthTab({ game, onStoreOpened }: { game: GameState; onStoreOpe
 
       <ChapterSection game={game} />
       <RivalSection game={game} />
+      <RegionSection game={game} />
+      <PathSection game={game} />
       <CitySection game={game} />
 
       <div className="roadmap">

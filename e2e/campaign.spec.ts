@@ -121,3 +121,27 @@ test('новая глава: окно «глава пройдена», конк�
   }
   await reconcileOk(page)
 })
+
+test('финал: глава 7 пройдена — итоги кампании, дальше свободная игра', async ({ page }) => {
+  await loadSave(page, fixture('save-v2-final.json.gz'))
+  await page.locator('.welcome-win .gbtn.green').click()
+  const fin = page.locator('.chapter-win')
+  await expect(fin).toContainText('Глава 7')
+  await expect(fin).toContainText('От ларька до сети')
+  await expect(fin).toContainText('Стоимость сети')
+  await expect(fin).toContainText('свободная игра')
+  await fin.getByRole('button', { name: 'Дальше' }).click()
+  await expect(fin).toHaveCount(0)
+  await expect(page.locator('.hud')).toContainText('все главы')
+  const g = await game(page)
+  expect(g.campaign.chapter).toBe(8)
+  expect(g.campaign.cities).toHaveLength(3)
+  // свободная игра: день идёт дальше, филиалы приносят доход операцией журнала
+  await page.locator('.dock-btn', { hasText: 'Перемотка' }).click()
+  await page.locator('.sim-card', { has: page.locator('b:text-is("1")') }).click()
+  await page.getByRole('button', { name: 'Закрыть окно' }).click()
+  const after = await game(page)
+  expect(after.day).toBe(g.day + 1)
+  expect(after.ops.some((o) => o.day === g.day && o.note?.startsWith('Прибыль филиала'))).toBe(true)
+  await reconcileOk(page)
+})

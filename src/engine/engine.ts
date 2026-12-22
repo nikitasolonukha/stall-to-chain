@@ -23,6 +23,7 @@ import {
 } from './catalog'
 import { campaignCheck, campaignEvening, campaignMorning, effectMult, hrand, newCampaign } from './campaign'
 import { applyDelays } from './incidents'
+import { PREMIUM_ELASTIC } from './path'
 import { deliveryFeeFor, maxStores, procurementMult, storeCost, supplierLead } from './city'
 import { compactOps } from './reports'
 import { nextRandom, poisson, randInt } from './rng'
@@ -253,13 +254,13 @@ export function trueDemand(store: StoreState, p: Product, day: number, traffic =
   const wd = weekdayIndex(day)
   const weekday = wd >= 5 ? dist.weekend : dist.weekday
   const price = store.prices[p.id]
-  const priceFactor = Math.pow(p.basePrice / price, p.elasticity * dist.elastic)
+  const priceFactor = Math.pow(p.basePrice / price, p.elasticity * dist.elastic * (store.premium ? PREMIUM_ELASTIC : 1))
   return p.baseDemand * kind.demandMult * store.location[p.id] * trend * weekday * priceFactor * traffic * (dist.traffic * districtMult(dist, p))
 }
 
 /** Высокие цены отпугивают покупателей всей точки, а не только спрос на дорогой товар */
 export function storeTraffic(state: GameState, store: StoreState): number {
-  return Math.pow(priceIndex(state, store), -PRICE_TRAFFIC_K)
+  return Math.pow(priceIndex(state, store), -PRICE_TRAFFIC_K * (store.premium ? PREMIUM_ELASTIC : 1))
 }
 
 // ───────────────────────── день ─────────────────────────

@@ -90,6 +90,7 @@ export function daySummary(g: GameState, day: number): DaySummary {
 export function shortOp(op: Operation): { text: string; tone: 'pos' | 'neg' | 'warn' | 'info' } {
   switch (op.type) {
     case 'sale':
+      if (!op.lines.length) return { text: `${op.note ?? 'Доход филиала'} · +${fmt(op.amount)} ₽`, tone: 'pos' }
       return { text: `Продажа ${op.lines.map((l) => `${pname(l.productId)} ×${-l.qty}`).join(', ')} · +${fmt(op.amount)} ₽`, tone: 'pos' }
     case 'missed':
       return { text: `Ушёл без покупки: нет ${op.missed!.map((m) => pname(m.productId)).join(', ')}`, tone: 'warn' }
@@ -113,6 +114,7 @@ export function tickCard(op: Operation): { title: string; amount: string; detail
   const money = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmt(Math.abs(v))} ₽`
   switch (op.type) {
     case 'sale':
+      if (!op.lines.length) return { title: 'Доход филиала', amount: money(op.amount), detail: op.note ?? '', tone: 'pos' }
       return { title: 'Продажа', amount: money(op.amount), detail: op.lines.map((l) => `${pname(l.productId)} ×${-l.qty}`).join(', '), tone: 'pos' }
     case 'missed':
       return { title: 'Ушёл без покупки', amount: '0 ₽', detail: `нет: ${op.missed!.map((m) => pname(m.productId)).join(', ')}`, tone: 'warn' }

@@ -36,6 +36,14 @@ it('замер ботов', () => {
       `| ${bot.name} | ${cells.join(' | ')} | ${f1(med(rs.map((r) => r.minutes)))} | ${(med(rs.map((r) => r.decisions / r.minutes))).toFixed(2)} | ${f1(med(rs.map((r) => r.maxGapMin)))} | ${rs.filter((r) => r.bankrupt).length}/${rs.length} | ${rs.filter((r) => r.stuck).length} | ${Math.round(med(rs.map((r) => r.netWorth))).toLocaleString('ru-RU')} | ${rs.every((r) => r.reconcileOk) ? 'да' : 'НЕТ'} |`,
     )
   }
+  // кто «выиграл» зерно: самая дорогая сеть на 120-й день
+  const wins = new Map<string, number>()
+  for (const seed of SEEDS) {
+    const rs = all.filter((r) => r.seed === seed).sort((a, b) => b.value120 - a.value120)
+    wins.set(rs[0].bot, (wins.get(rs[0].bot) ?? 0) + 1)
+  }
+  rows.push('', `Стоимость сети на 120-й день, медиана: ${BOTS.map((b) => `${b.name} ${Math.round(med(all.filter((r) => r.bot === b.name).map((r) => r.value120)) / 1000).toLocaleString('ru-RU')} тыс.`).join(' · ')}`)
+  rows.push(`Победы по зёрнам (самая дорогая сеть на 120-й день): ${[...wins].map(([k, v]) => `${k} ${v}`).join(' · ')}`)
   const text = `Зёрна: ${SEEDS.length} (${SEEDS[0]}…${SEEDS.at(-1)}), предел ${MAX_DAYS} дней. Медианы; в скобках — сколько прогонов дошли.\n\n${rows.join('\n')}\n`
   process.stdout.write('\n' + text)
   mkdirSync('sim/out', { recursive: true })

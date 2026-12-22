@@ -3633,3 +3633,17 @@ button.hud-card:active {
 @media (max-width: 640px) {
   .rival-actions .gbtn { flex: 1 1 100%; }
 }
+
+/* глава 6: свой путь */
+.path-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 8px 0 10px; }
+.path-grid .gbtn { justify-content: flex-start; text-align: left; }
+.path-store { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border: var(--border); border-radius: 12px; background: var(--paper-2); }
+.path-store .rival-prices { margin: 0; }
+.path-quest > .gbtn { margin-top: 4px; }
+
+/* глава 7 и финал */
+.city-card { flex-direction: column; align-items: flex-start; }
+.city-card .gbtn { align-self: stretch; }
+.finale-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.finale-grid .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; }
+.finale-grid .tile b { font-size: 1.05rem; }

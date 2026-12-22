@@ -43,6 +43,8 @@ export interface StoreState {
   kind: StoreKind
   /** Район. Нет поля (сохранения версии 1) — обычный двор */
   district?: DistrictId
+  /** Премиум-ремонт (путь «Премиум»): покупатели меньше смотрят на цену */
+  premium?: boolean
   openedDay: number
   stock: Record<ProductId, number>
   /** Скользящая средняя цена закупки — для себестоимости проданного */
@@ -259,9 +261,11 @@ export interface EventChoice {
   cost?: number
 }
 
-export type EventKind = 'wholesale' | 'ad' | 'fair' | 'rival' | 'heat' | 'fridge' | 'inspection' | 'supply' | 'holiday' | 'contract'
+export type EventKind = 'wholesale' | 'ad' | 'fair' | 'rival' | 'heat' | 'fridge' | 'inspection' | 'supply' | 'holiday' | 'contract' | 'branch'
 
 export type SupplierId = 'base' | 'bulk'
+export type PathId = 'brand' | 'delivery' | 'premium'
+export type CityId = 'industrial' | 'resort' | 'capital'
 
 /** Конкурент рядом с одной из точек (глава 4) */
 export interface Rival {
@@ -344,6 +348,19 @@ export interface Campaign {
   delays: { storeId: string; day: number }[]
   /** Поставщик сети (глава 5) */
   supplier: SupplierId
+  /** Свой путь (глава 6) */
+  path: PathId | null
+  /** Точки, подключённые к доставке или с премиум-ремонтом */
+  pathStores: string[]
+  /** Категории своей марки и её качество 0–2 */
+  brands: string[]
+  quality: number
+  /** Рейтинг доставки 3–5 */
+  rating: number
+  /** Филиалы в новых городах (глава 7) */
+  cities: { id: CityId; level: number; manager: 'local' | 'team'; opened: number; boostTo: number }[]
+  /** Рекорды бесконечного режима */
+  records: { value: number; week: number }
   /** Распределительный центр: с какого дня работает */
   dc: { day: number } | null
   /** Проверки, к которым не подготовились: в этот день решается, будет ли штраф */
