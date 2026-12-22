@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 // Интерфейс кампании: событие с выбором, завершение главы, экран возвращения, цель дня на сцене,
 // раздел «Глава» и «Коллекция» в окне развития.
 
@@ -12,7 +12,7 @@ import { availableCash, fmt } from '../engine/engine'
 import type { GameEvent, GameState, Goal, PathId, SupplierId } from '../engine/types'
 import { UiIcon } from '../game/icons'
 import { act } from '../store'
-import { rub } from './format'
+import { num, rub } from './format'
 import { useDialog } from './useDialog'
 
 const pct = (cur: number, target: number) => Math.max(0, Math.min(100, Math.round((cur / Math.max(1, target)) * 100)))
@@ -36,6 +36,13 @@ export function chapterProgress(game: GameState): { n: number; title: string; pc
 export function EventModal({ game, ev, onLater }: { game: GameState; ev: GameEvent; onLater: () => void }) {
   const ref = useDialog<HTMLDivElement>(onLater)
   const free = availableCash(game)
+  // первые 0,4 с после открытия нажатия не считаются: второй Enter или двойной тап не выбирает вариант вслепую
+  const [armed, setArmed] = useState(false)
+  useEffect(() => {
+    setArmed(false)
+    const t = setTimeout(() => setArmed(true), 400)
+    return () => clearTimeout(t)
+  }, [ev.uid])
   return (
     <div className="overlay">
       <div className="gwin event-win" role="dialog" aria-modal="true" aria-labelledby="ev-title" ref={ref}>
@@ -49,13 +56,13 @@ export function EventModal({ game, ev, onLater }: { game: GameState; ev: GameEve
           <p className="small muted">Свободно {rub(free)}. Решить можно до конца дня, потом выберется «{ev.choices.find((c) => c.id === ev.fallback)?.label}».</p>
           <div className="event-choices">
             {ev.choices.map((c, i) => (
-              <button key={c.id} className={`gbtn ${i === 0 ? 'green' : ''} event-choice`} onClick={() => act((g) => resolveEvent(g, ev.uid, c.id))} autoFocus={i === 0}>
+              <button key={c.id} className={`gbtn ${i === 0 ? 'green' : ''} event-choice`} onClick={() => armed && act((g) => resolveEvent(g, ev.uid, c.id))}>
                 <b>{c.label}</b>
                 <span>{c.hint}</span>
               </button>
             ))}
           </div>
-          <button className="linkish" onClick={onLater}>
+          <button className="linkish" onClick={onLater} autoFocus data-autofocus>
             решу позже (до конца дня)
           </button>
         </div>
@@ -339,7 +346,14 @@ export function RivalSection({ game }: { game: GameState }) {
         <UiIcon name="store" size={26} /> Конкурент: {q(r.name)}
       </h3>
       {r.closed ? (
-        <p className="small">Закрылся на {r.closed}-й день. {r.loyalty ? 'Карта лояльности продолжает работать — её можно отключить.' : ''}</p>
+        <>
+          <p className="small">Закрылся на {r.closed}-й день. {r.loyalty ? 'Карта лояльности продолжает работать: каждый вечер списывает процент с выручки.' : ''}</p>
+          {r.loyalty && (
+            <button className="gbtn" onClick={() => act((g) => dropLoyalty(g))}>
+              Отключить карту лояльности
+            </button>
+          )}
+        </>
       ) : (
         <>
           <p className="small muted">
@@ -412,7 +426,7 @@ export function CitySection({ game }: { game: GameState }) {
         ))}
       </div>
       <p className="small muted">
-        Запас роботов «под прогноз»: {robotsCover(game) ?? '—'} дн.{c.supplier === 'bulk' && !c.dc ? ' С оптовой базой поставка идёт на день дольше — запаса нужно на день больше.' : ''}
+        Запас роботов «под прогноз»: {robotsCover(game) != null ? num(robotsCover(game)!) : '—'} дн.{c.supplier === 'bulk' && !c.dc ? ' С оптовой базой поставка идёт на день дольше — запаса нужно на день больше.' : ''}
       </p>
       <button className="gbtn" onClick={() => act((g) => robotsExtraDay(g))}>
         Роботам запас +1 день
@@ -488,7 +502,7 @@ export function PathSection({ game }: { game: GameState }) {
           </p>
           {c.rating < 4.6 && (
             <button className="gbtn" onClick={() => act((g) => robotsExtraDay(g))}>
-              Роботам запас +1 день (сейчас {robotsCover(game) ?? '—'} дн.)
+              Роботам запас +1 день (сейчас {robotsCover(game) != null ? num(robotsCover(game)!) : '—'} дн.)
             </button>
           )}
           <div className="path-grid">

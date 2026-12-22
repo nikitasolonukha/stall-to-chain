@@ -3569,6 +3569,20 @@ button.hud-card:active {
     height: 24px;
   }
 }
+/* плашка «Решение ждёт» стоит справа от цели дня: цель сужается, а не уходит под плашку */
+@media (max-width: 640px) {
+  .world-box:has(.event-pill) .goal-pill {
+    max-width: calc(100% - 152px);
+  }
+  .world-box:has(.event-pill) .goal-pill small {
+    white-space: nowrap;
+  }
+}
+@media (min-width: 641px) {
+  .world-box:has(.event-pill) .goal-pill {
+    max-width: min(340px, calc(100% - 200px));
+  }
+}
 .sites {
   align-self: stretch;
   display: grid;

@@ -154,7 +154,8 @@ export function rivalTasks(state: GameState, quick = false): Task[] {
 /** Карта лояльности: вложение сейчас и процент с выручки каждый вечер, доля конкурента ×0,6 */
 export function buyLoyalty(state: GameState): ActionResult {
   const r = state.campaign.rival
-  if (!r) return { ok: false, error: 'Карта лояльности нужна, когда рядом есть конкурент' }
+  if (!r || r.closed) return { ok: false, error: 'Карта лояльности нужна, когда рядом есть конкурент' }
+  if (state.day < r.opens) return { ok: false, error: 'Он ещё не открылся' }
   if (r.loyalty) return { ok: false, error: 'Карта уже работает' }
   if (availableCash(state) < LOYALTY_COST) return { ok: false, error: `Не хватает денег: нужно ${fmt(LOYALTY_COST)} ₽, свободно ${fmt(Math.max(0, availableCash(state)))} ₽` }
   recordOp(state, { type: 'investment', storeId: null, source: 'player', lines: [], amount: -LOYALTY_COST, category: 'equipment', note: 'Карта лояльности: карты, касса, приложение' })
@@ -177,9 +178,12 @@ export function buyoutRival(state: GameState): ActionResult {
   recordOp(state, { type: 'investment', storeId: r.storeId, source: 'player', lines: [], amount: -cost, category: 'equipment', note: `Выкуп точки ${q(r.name)}` })
   r.closed = state.day
   r.share = 0
+  // его покупатели теперь ваши — карта лояльности больше не нужна
+  const hadCard = r.loyalty
+  r.loyalty = false
   addEffect(state, { storeId: r.storeId, products: '*', mult: BUYOUT_BONUS, from: state.day + 1, to: 1_000_000, label: `Покупатели ${q(r.name)}: поток +4%` })
   grant(state, 'rival_buy')
-  pushMessage(state, 'good', `Точка ${q(r.name)} ваша: его покупатели теперь ходят в ${q(getStore(state, r.storeId).name)}, поток там +4%.`)
+  pushMessage(state, 'good', `Точка ${q(r.name)} ваша: его покупатели теперь ходят в ${q(getStore(state, r.storeId).name)}, поток там +4%.${hadCard ? ' Карта лояльности отключена: процент с выручки больше не списывается.' : ''}`)
   return { ok: true, message: `Выкупили ${q(r.name)} за ${fmt(cost)} ₽` }
 }
 

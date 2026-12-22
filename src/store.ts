@@ -7,6 +7,7 @@ import { createGame } from './engine/engine'
 import { isSave, migrateSave, SAVE_SCHEMA } from './engine/migrate'
 import { clearArchive, pruneArchive, writeArchive } from './archive'
 import type { ActionResult, GameState } from './engine/types'
+import { lastOpId, packPending, unpackPending } from './pending'
 
 const KEY = 'stall-to-chain:v1'
 // Запасная копия при закрытии вкладки: запись в IndexedDB браузер может оборвать при уходе со страницы,
@@ -94,8 +95,8 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
     try {
       const raw = localStorage.getItem(PENDING_KEY)
       if (raw) {
-        const pending = JSON.parse(raw) as { t: number; game: GameState }
-        if (pending.t > Number(localStorage.getItem(SAVED_AT_KEY) ?? 0)) saved = pending.game
+        const t = Number((JSON.parse(raw) as { t?: number }).t ?? 0)
+        if (t > Number(localStorage.getItem(SAVED_AT_KEY) ?? 0)) saved = unpackPending(raw, saved) ?? saved
       }
     } catch {
       // повреждённая запасная копия — просто берём основное сохранение
@@ -104,6 +105,7 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
       // сохранения старых версий: недостающие поля и главы; огромный журнал сразу сворачивается, чеки уходят в архив
       const wasOld = saved.schema !== SAVE_SCHEMA
       const moved = migrateSave(saved, `g${saved.seed}-${Date.now().toString(36)}`) || (wasOld ? 1 : 0)
+      savedLastId = lastOpId(saved)
       emit({ game: saved, rev: snap.rev + 1, loaded: true, saveState: 'saved' })
       if (moved || saved.pendingArchive.length) scheduleSave(true)
       void pruneArchive(saved.archiveId).catch((e) => console.error('Архив чеков: не удалось убрать старые игры', e))
@@ -142,6 +144,8 @@ function scheduleSave(immediate = false) {
 
 // записи идут строго по очереди: сначала чеки свёрнутых дней в архив, потом само сохранение
 let saving: Promise<void> = Promise.resolve()
+// последняя операция, которая точно лежит в IndexedDB: к ней запасная копия дописывает хвост
+let savedLastId = 0
 function saveNow(): Promise<void> {
   clearTimeout(saveTimer)
   saving = saving.then(doSave, doSave)
@@ -160,7 +164,9 @@ async function doSave() {
       game.pendingArchive.splice(0, n)
     }
     if (game !== snap.game) return
+    const lastId = lastOpId(game)
     await set(KEY, game)
+    savedLastId = lastId
     localStorage.setItem(SAVED_AT_KEY, String(Date.now()))
     localStorage.removeItem(PENDING_KEY)
     emit({ saveState: 'saved' })
@@ -176,7 +182,8 @@ if (typeof window !== 'undefined') {
   const flush = () => {
     if (snap.stale || !snap.loaded || !(dirtySince || snap.saveState === 'saving')) return
     try {
-      localStorage.setItem(PENDING_KEY, JSON.stringify({ t: Date.now(), game: snap.game }))
+      // без журнала и только с новыми операциями: полное состояние большой сети в localStorage не влезает
+      localStorage.setItem(PENDING_KEY, packPending(snap.game, savedLastId, Date.now()))
     } catch {
       // не влезло в localStorage (очень большая игра) — остаётся обычная запись ниже
     }
@@ -212,6 +219,7 @@ export async function newGame(seed?: number) {
   await del(KEY).catch(() => undefined)
   await clearArchive().catch(() => undefined)
   localStorage.removeItem(PENDING_KEY)
+  savedLastId = 0
   const game = createGame(seed ?? (Date.now() % 1_000_000_000))
   game.archiveId = `g${game.seed}-${Date.now().toString(36)}`
   emit({ game, rev: snap.rev + 1 })

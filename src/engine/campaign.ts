@@ -21,7 +21,7 @@ import {
 } from './engine'
 import { cityEvening, cityTasks } from './city'
 import { pathEvening, pathMult, pathTasks } from './path'
-import { CITIES, regionsEvening, regionTasks } from './regions'
+import { CITIES, regionsEvening, regionsRecords, regionTasks } from './regions'
 import { INCIDENTS, incidentsEvening, makeIncident, resolveIncident } from './incidents'
 import { q, rivalEvening, rivalMult, rivalTasks, startRival } from './rival'
 import { summarize } from './reports'
@@ -261,7 +261,7 @@ export function goalProgress(state: GameState, g: Goal): GoalProgress {
       return { current: Math.round(r), target: g.target, ok: r >= g.target }
     }
     case 'week_offer': {
-      const n = state.campaign.decisions.filter((d) => d.day >= g.from && d.day <= g.to && d.choice !== 'skip').length
+      const n = state.campaign.decisions.filter((d) => d.day >= g.from && d.day <= g.to && (d.active ?? d.choice !== 'skip')).length
       return { current: n, target: g.target, ok: n >= g.target }
     }
   }
@@ -392,7 +392,7 @@ function makeEvent(state: GameState): GameEvent | null {
   if (d >= 6) kinds.push('ad')
   if (d >= 8 && state.stage !== 'chain') kinds.push('fair')
   // с главы 4 — события, которые случаются сами, и выбор только в том, как ответить
-  if (state.campaign.chapter >= 4) kinds.push(...INCIDENTS.filter((k) => k !== 'rival'), ...INCIDENTS.filter((k) => k !== 'rival'))
+  if (state.campaign.chapter >= 4) kinds.push(...INCIDENTS, ...INCIDENTS)
   if (state.campaign.cities.length) kinds.push('branch', 'branch')
   if (!kinds.length) return null
   const kind = pick(kinds, hrand(state.seed, d, 31))
@@ -528,13 +528,14 @@ export function resolveEvent(state: GameState, uid: number, choiceId: string, fo
   } else if (ev.kind === 'branch' && choiceId === 'buy') {
     expense(state, null, 'marketing', cost, `Реклама филиала ${CITIES[ev.productId as keyof typeof CITIES].title}`)
     const city = c.cities.find((x) => x.id === ev.productId)
-    if (city) city.boostTo = state.day + 14
+    if (city) city.boostTo = state.day + 13 // доход сегодняшнего вечера уже с рекламой: ровно 14 вечеров
     message = 'Филиал запускает рекламу'
   } else if (choiceId === 'skip') {
     message = 'Пропустили'
   }
   c.events = c.events.filter((e) => e.uid !== uid)
-  c.decisions.push({ day: state.day, kind: ev.kind, title: ev.title, choice: choiceId, label: choice.label })
+  // «принял предложение» — только сам выбранный вариант, а не вариант по умолчанию и не отказ
+  c.decisions.push({ day: state.day, kind: ev.kind, title: ev.title, choice: choiceId, label: choice.label, active: !force && choiceId !== ev.fallback && choiceId !== 'skip' })
   if (c.decisions.length > 200) c.decisions.splice(0, c.decisions.length - 200)
   checkAchievements(state)
   return { ok: true, message }
@@ -569,7 +570,8 @@ export function campaignMorning(state: GameState): void {
     c.nextEventDay = state.day + 5 + Math.floor(hrand(state.seed, state.day, 34) * 3)
     if (ev) {
       c.events.push(ev)
-      c.stop = `Событие: ${ev.title}`
+      // в свободной игре перемотка не встаёт на каждом событии: нерешённое закроется вариантом по умолчанию
+      if (c.chapter <= LAST_CHAPTER) c.stop = `Событие: ${ev.title}`
     }
   }
 }
@@ -577,7 +579,6 @@ export function campaignMorning(state: GameState): void {
 /** Вечер (до сворачивания журнала): итоги целей, просроченные события, достижения, глава */
 export function campaignEvening(state: GameState): void {
   const c = state.campaign
-  recordDay(state)
   rivalEvening(state)
   incidentsEvening(state)
   cityEvening(state)
@@ -585,6 +586,9 @@ export function campaignEvening(state: GameState): void {
   regionsEvening(state)
   // событие без решения: срабатывает вариант по умолчанию (для предложений — «отказаться»)
   for (const ev of [...c.events]) if (ev.day <= state.day) resolveEvent(state, ev.uid, ev.fallback, true)
+  // итог дня — после всех вечерних денег: карта, РЦ, курьеры, филиалы, штрафы
+  recordDay(state)
+  regionsRecords(state)
   if (c.daily && c.daily.done === null) {
     const p = goalProgress(state, c.daily)
     finishGoal(state, c.daily, p.ok)

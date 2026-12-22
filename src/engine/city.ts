@@ -114,7 +114,8 @@ export function cityTasks(state: GameState, quick = false): Task[] {
 export function robotsExtraDay(state: GameState): ActionResult {
   let n = 0
   for (const r of state.rules) {
-    if (r.trigger.kind === 'cover_below' && r.action.kind === 'cover' && r.action.days < 6) {
+    // включённые роботы, и не больше 6 дней запаса
+    if (r.enabled && r.trigger.kind === 'cover_below' && r.action.kind === 'cover' && r.action.days + 1 <= 6) {
       r.trigger = { kind: 'cover_below', days: r.trigger.days + 1 }
       r.action = { kind: 'cover', days: r.action.days + 1 }
       n++

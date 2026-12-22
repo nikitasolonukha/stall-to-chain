@@ -58,6 +58,9 @@ describe('глава 4: конкурент', () => {
     setStorePriceLevel(g, r.storeId, 0.9)
     const cheaper = rivalMult(g, r.storeId, 'water', day)
     expect(cheaper).toBeGreaterThan(before)
+    // карту запускают, когда он уже открылся
+    expect(buyLoyalty(g).ok).toBe(false)
+    while (g.day < r.opens) endDay(g)
     const cash = g.cash
     expect(buyLoyalty(g).ok).toBe(true)
     expect(g.cash).toBe(cash - LOYALTY_COST)

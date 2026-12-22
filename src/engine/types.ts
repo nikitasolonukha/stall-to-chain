@@ -332,7 +332,7 @@ export interface Campaign {
   goalLog: { day: number; title: string; done: boolean; stars: number }[]
   events: GameEvent[]
   /** Решения по событиям: день, событие, выбор */
-  decisions: { day: number; kind: EventKind; title: string; choice: string; label: string }[]
+  decisions: { day: number; kind: EventKind; title: string; choice: string; label: string; active?: boolean }[]
   effects: Effect[]
   nextEventDay: number
   /** Сколько штук каждого товара продано за игру (для целей ассортимента) */

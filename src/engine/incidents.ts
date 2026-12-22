@@ -4,11 +4,12 @@
 
 import { PRODUCT_BY_ID } from './catalog'
 import { addEffect, grant, hrand, pick } from './campaign'
-import { q, RIVAL_NAME, LOYALTY_COST, LOYALTY_FEE, buyLoyalty } from './rival'
+import { q } from './rival'
 import { availableProducts, capacity, expense, fmt, forecastOf, getStore, inTransit, placeOrder, pushMessage, recordOp } from './engine'
 import type { ActionResult, EventKind, GameEvent, GameState, ProductId, StoreState } from './types'
 
-export const INCIDENTS: EventKind[] = ['rival', 'heat', 'fridge', 'inspection', 'supply', 'holiday', 'contract']
+// о конкуренте игрок узнаёт из окна главы 4 и раздела «Конкурент», отдельного события нет
+export const INCIDENTS: EventKind[] = ['heat', 'fridge', 'inspection', 'supply', 'holiday', 'contract']
 
 const DAIRY: ProductId[] = ['milk', 'eggs', 'cheese']
 const DRINKS: ProductId[] = ['water', 'energy']
@@ -28,21 +29,6 @@ export function makeIncident(state: GameState, kind: EventKind): GameEvent | nul
   const d = state.day
   const store = pick(state.stores, hrand(state.seed, d, 61))
   switch (kind) {
-    case 'rival': {
-      const r = state.campaign.rival!
-      return base(
-        state,
-        'rival',
-        getStore(state, r.storeId),
-        `Рядом открывается «${RIVAL_NAME}»`,
-        `Через 3 дня рядом с ${q(getStore(state, r.storeId).name)} откроется дискаунтер: цены на 8% ниже рекомендованных. Он заберёт часть покупателей по своим товарам; сыра, яблок, пиццы и хозтоваров у него нет. Каждое воскресенье он подстраивает цены под ваши.`,
-        [
-          { id: 'loyalty', label: `Карта лояльности за ${fmt(LOYALTY_COST)} ₽`, hint: `его доля меньше на 40%; ${LOYALTY_FEE * 100}% выручки каждый вечер на скидки`, cost: LOYALTY_COST },
-          { id: 'skip', label: 'Посмотрим, что он сделает', hint: 'цены и карту можно поменять позже в окне «Развитие»' },
-        ],
-        'skip',
-      )
-    }
     case 'heat': {
       const drinks = avail(state, DRINKS)
       const top = store
@@ -54,7 +40,8 @@ export function makeIncident(state: GameState, kind: EventKind): GameEvent | nul
         `Синоптики обещают жару на 3 дня (дни ${d + 2}–${d + 4}): ${names(drinks)} будут брать почти вдвое чаще, молоко — меньше. Робот узнает о жаре только по продажам, то есть с опозданием.`,
         [
           { id: 'stock', label: 'Заказать напитки на жару', hint: 'во все точки: 2 дня прогноза воды и энергетиков сверху, привезут завтра', cost: 0 },
-          { id: 'showcase', label: `Холодильник-витрина в ${q(top.name)} за 12 000 ₽`, hint: 'напитки там +15% навсегда, и сейчас тоже', cost: 12000 },
+          // витрина одна на точку: повторная покупка умножала бы бонус
+          ...(has(state, top.id, 'showcase') ? [] : [{ id: 'showcase', label: `Холодильник-витрина в ${q(top.name)} за 12 000 ₽`, hint: 'напитки там +15% навсегда, и сейчас тоже', cost: 12000 }]),
           { id: 'skip', label: 'Обойдёмся', hint: 'полки опустеют в первый же жаркий день' },
         ],
         'skip',
@@ -137,7 +124,7 @@ export function makeIncident(state: GameState, kind: EventKind): GameEvent | nul
         `Договор на «${cat.toLowerCase()}»`,
         `Поставщик предлагает договор на 30 дней: категория «${cat}» на 10% дешевле для всех точек. Плата за договор ${fmt(fee)} ₽ сразу. Выгодно, если эта категория у вас продаётся хорошо.`,
         [
-          { id: 'sign', label: `Подписать за ${fmt(fee)} ₽`, hint: `закупка «${cat.toLowerCase()}» −10% до дня ${d + 30}`, cost: fee },
+          { id: 'sign', label: `Подписать за ${fmt(fee)} ₽`, hint: `закупка «${cat.toLowerCase()}» −10% по день ${d + 29}`, cost: fee },
           { id: 'skip', label: 'Отказаться', hint: 'ничего не изменится' },
         ],
         'skip',
@@ -152,14 +139,11 @@ export function resolveIncident(state: GameState, ev: GameEvent, choiceId: strin
   const c = state.campaign
   const d = state.day
   switch (ev.kind) {
-    case 'rival':
-      if (choiceId === 'loyalty') return buyLoyalty(state)
-      return { ok: true, message: 'Ждём, что сделает конкурент' }
     case 'heat': {
       // жара случится при любом решении
       addEffect(state, { storeId: '*', products: avail(state, DRINKS), mult: 1.9, from: ev.target!, to: ev.target! + 2, label: 'Жара: напитки ×1,9' })
       addEffect(state, { storeId: '*', products: ['milk'], mult: 0.8, from: ev.target!, to: ev.target! + 2, label: 'Жара: молоко ×0,8' })
-      if (choiceId === 'showcase') {
+      if (choiceId === 'showcase' && !has(state, ev.storeId!, 'showcase')) {
         recordOp(state, { type: 'investment', storeId: ev.storeId, source: 'player', lines: [], amount: -cost, category: 'equipment', note: 'Холодильник-витрина для напитков' })
         c.perks.push({ storeId: ev.storeId, id: 'showcase', day: d })
         grant(state, 'showcase')
@@ -223,8 +207,8 @@ export function resolveIncident(state: GameState, ev: GameEvent, choiceId: strin
     case 'contract':
       if (choiceId === 'sign') {
         expense(state, null, 'service', cost, `Договор с поставщиком: «${ev.productId}» −10% на 30 дней`)
-        c.discounts.push({ category: ev.productId!, mult: 0.9, to: d + 30 })
-        return { ok: true, message: `Закупка «${ev.productId!.toLowerCase()}» на 10% дешевле до дня ${d + 30}` }
+        c.discounts.push({ category: ev.productId!, mult: 0.9, to: d + 29 }) // дни d…d+29 — ровно 30
+        return { ok: true, message: `Закупка «${ev.productId!.toLowerCase()}» на 10% дешевле до дня ${d + 29} включительно` }
       }
       return { ok: true, message: 'Без договора' }
   }

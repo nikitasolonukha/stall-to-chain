@@ -75,6 +75,10 @@ export function regionsEvening(state: GameState): void {
     state.totals.revenue += amount
     recordOp(state, { type: 'sale', storeId: null, source: 'system', lines: [], amount, note: `Прибыль филиала ${CITIES[c.id].title} за день` })
   }
+}
+
+/** Рекорды — после того как итог дня записан */
+export function regionsRecords(state: GameState): void {
   const camp = state.campaign
   if (camp.chapter < REGION_CHAPTER) return
   const v = networkValue(state)

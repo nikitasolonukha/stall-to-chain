@@ -50,6 +50,8 @@ export function migrateSave(saved: GameState, archiveId: string): number {
   // поля кампании, добавленные позже первых сборок версии 2
   s.campaign.days ??= []
   s.campaign.rival ??= null
+  // ранние сборки версии 2: глава 4 без конкурента не проходилась бы
+  if (s.campaign.chapter >= 4 && !s.campaign.rival) startRival(s)
   s.campaign.perks ??= []
   s.campaign.discounts ??= []
   s.campaign.delays ??= []
