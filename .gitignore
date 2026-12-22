@@ -29,3 +29,4 @@ playwright-report/
 .vercel
 
 .vercel
+sim/out/

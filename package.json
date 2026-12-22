@@ -13,7 +13,8 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "check": "npm run test && npm run build && npm run e2e",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "bots": "vitest run --config vitest.sim.config.ts"
   },
   "dependencies": {
     "@fontsource/rubik": "^5.3.1",
