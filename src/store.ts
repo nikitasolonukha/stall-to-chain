@@ -9,11 +9,29 @@ import { clearArchive, pruneArchive, writeArchive } from './archive'
 import type { ActionResult, GameState } from './engine/types'
 import { lastOpId, packPending, unpackPending } from './pending'
 
-const KEY = 'stall-to-chain:v1'
+// Ячейки: основная игра, вызов от друга и испытание дня — у каждой своё сохранение
+export type Slot = 'main' | 'challenge' | 'daily'
+let slot: Slot = 'main'
+const SLOT_KEYS: Record<Slot, string> = { main: 'stall-to-chain:v1', challenge: 'stall-to-chain:challenge', daily: 'stall-to-chain:daily' }
+const SLOT_PREFIX: Record<Slot, string> = { main: 'g', challenge: 'c', daily: 'd' }
+let KEY = SLOT_KEYS.main
+/** Какую игру открыть: вызывается до loadGame (по адресу страницы) */
+export function selectSlot(s: Slot, opts: { seed?: number; mods?: GameState['mods'] } = {}) {
+  slot = s
+  KEY = SLOT_KEYS[s]
+  PENDING_KEY = s === 'main' ? 'stall-to-chain:pending' : `stall-to-chain:pending-${s}`
+  SAVED_AT_KEY = s === 'main' ? 'stall-to-chain:saved-at' : `stall-to-chain:saved-at-${s}`
+  wantSeed = opts.seed ?? null
+  wantMods = opts.mods
+}
+export const currentSlot = () => slot
+let wantSeed: number | null = null
+let wantMods: GameState['mods'] = undefined
+const freshId = (g: GameState) => `${SLOT_PREFIX[slot]}${g.seed}-${Date.now().toString(36)}`
 // Запасная копия при закрытии вкладки: запись в IndexedDB браузер может оборвать при уходе со страницы,
 // а localStorage пишется синхронно. Время последней удачной записи в IndexedDB — чтобы выбрать более свежую копию.
-const PENDING_KEY = 'stall-to-chain:pending'
-const SAVED_AT_KEY = 'stall-to-chain:saved-at'
+let PENDING_KEY = 'stall-to-chain:pending'
+let SAVED_AT_KEY = 'stall-to-chain:saved-at'
 
 export interface Toast {
   id: number
@@ -37,15 +55,16 @@ let snap: Snapshot = { game: createGame(), rev: 0, toasts: [], saveState: 'idle'
 // Несколько вкладок: новая вкладка просит старые досохраниться и замолчать, потом читает сохранение
 const TAB = Math.random().toString(36).slice(2)
 const chan = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('stall-to-chain') : null
+// две вкладки мешают друг другу, только если открыта одна и та же ячейка
 let flushedWaiter: (() => void) | null = null
-chan?.addEventListener('message', async (e: MessageEvent<{ type: string; tab: string }>) => {
+chan?.addEventListener('message', async (e: MessageEvent<{ type: string; tab: string; slot?: Slot }>) => {
   const m = e.data
-  if (!m || m.tab === TAB) return
+  if (!m || m.tab === TAB || (m.slot ?? 'main') !== slot) return
   if (m.type === 'hello') {
     if (!snap.stale) await saveNow()
     emit({ stale: true })
     clearTimeout(saveTimer)
-    chan.postMessage({ type: 'flushed', tab: TAB })
+    chan.postMessage({ type: 'flushed', tab: TAB, slot })
   } else if (m.type === 'flushed') flushedWaiter?.()
 })
 
@@ -59,7 +78,7 @@ function announceTab(): Promise<void> {
       resolve()
     }
     flushedWaiter = done
-    chan.postMessage({ type: 'hello', tab: TAB })
+    chan.postMessage({ type: 'hello', tab: TAB, slot })
   })
 }
 
@@ -101,10 +120,12 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
     } catch {
       // повреждённая запасная копия — просто берём основное сохранение
     }
+    // вызов и испытание: сохранение подходит, только если это та же игра (то же зерно)
+    if (slot !== 'main' && isSave(saved) && wantSeed !== null && saved.seed !== wantSeed) saved = undefined
     if (isSave(saved)) {
       // сохранения старых версий: недостающие поля и главы; огромный журнал сразу сворачивается, чеки уходят в архив
       const wasOld = saved.schema !== SAVE_SCHEMA
-      const moved = migrateSave(saved, `g${saved.seed}-${Date.now().toString(36)}`) || (wasOld ? 1 : 0)
+      const moved = migrateSave(saved, freshId(saved)) || (wasOld ? 1 : 0)
       savedLastId = lastOpId(saved)
       emit({ game: saved, rev: snap.rev + 1, loaded: true, saveState: 'saved' })
       if (moved || saved.pendingArchive.length) scheduleSave(true)
@@ -115,10 +136,15 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
     console.error('Не удалось прочитать сохранение', e)
     toast('bad', 'Сохранение не прочиталось, начата новая игра')
   }
-  // сохранения нет — архив чеков от прошлых игр больше не нужен
-  void clearArchive().catch(() => undefined)
-  snap.game.archiveId = `g${snap.game.seed}-${Date.now().toString(36)}`
-  emit({ loaded: true })
+  // сохранения нет — архив чеков от прошлых игр этой ячейки больше не нужен
+  void clearArchive(SLOT_PREFIX[slot]).catch(() => undefined)
+  if (wantSeed !== null || wantMods) {
+    const g = createGame(wantSeed ?? snap.game.seed)
+    if (wantMods) g.mods = wantMods
+    snap.game = g
+  }
+  snap.game.archiveId = freshId(snap.game)
+  emit({ loaded: true, game: snap.game, rev: snap.rev + 1 })
   scheduleSave()
 }
 
@@ -215,13 +241,14 @@ export function act(fn: (g: GameState) => ActionResult | void, opts: { quiet?: b
   return res
 }
 
-export async function newGame(seed?: number) {
+export async function newGame(seed?: number, mods?: GameState['mods']) {
   await del(KEY).catch(() => undefined)
-  await clearArchive().catch(() => undefined)
+  await clearArchive(SLOT_PREFIX[slot]).catch(() => undefined)
   localStorage.removeItem(PENDING_KEY)
   savedLastId = 0
   const game = createGame(seed ?? (Date.now() % 1_000_000_000))
-  game.archiveId = `g${game.seed}-${Date.now().toString(36)}`
+  if (mods) game.mods = mods
+  game.archiveId = freshId(game)
   emit({ game, rev: snap.rev + 1 })
   scheduleSave()
   toast('info', 'Новая игра: ларёк, 5 000 ₽ и пустой склад')

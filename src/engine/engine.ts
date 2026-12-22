@@ -21,10 +21,10 @@ import {
   UPGRADE_SHOP,
   isUnlocked,
 } from './catalog'
-import { campaignCheck, campaignEvening, campaignMorning, effectMult, hrand, newCampaign } from './campaign'
+import { campaignCheck, campaignEvening, campaignMorning, effectMult, grant, hrand, newCampaign } from './campaign'
 import { applyDelays } from './incidents'
 import { PREMIUM_ELASTIC } from './path'
-import { deliveryFeeFor, maxStores, procurementMult, storeCost, supplierLead } from './city'
+import { deliveryFeeFor, extraDistrictSlot, maxStores, procurementMult, storeCost, supplierLead } from './city'
 import { compactOps } from './reports'
 import { nextRandom, poisson, randInt } from './rng'
 import type {
@@ -142,8 +142,9 @@ export function districtOf(store: StoreState) {
 }
 
 /** Аренда точки в день: по виду точки и району */
-export function rentOf(store: StoreState): number {
-  return Math.round(KIND_CONFIG[store.kind].rent * districtOf(store).rent)
+/** Аренда точки в день; условие второго прохождения «дорогая аренда» — ×1,5 */
+export function rentOf(store: StoreState, state?: GameState): number {
+  return Math.round(KIND_CONFIG[store.kind].rent * districtOf(store).rent * (state?.mods?.rent ? 1.5 : 1))
 }
 
 // ───────────────────────── вспомогательные ─────────────────────────
@@ -176,7 +177,7 @@ export function availableCash(state: GameState): number {
 /** Постоянные расходы всех точек за день: аренда + зарплата (+ проценты по кредиту) */
 export function fixedCosts(state: GameState): number {
   let sum = 0
-  for (const s of state.stores) sum += rentOf(s) + KIND_CONFIG[s.kind].salary
+  for (const s of state.stores) sum += rentOf(s, state) + KIND_CONFIG[s.kind].salary
   return sum + loanInterest(state)
 }
 
@@ -322,7 +323,7 @@ export function endDay(state: GameState, source: OpSource = 'sim'): void {
   }
   for (const store of state.stores) {
     const k = KIND_CONFIG[store.kind]
-    const rent = rentOf(store)
+    const rent = rentOf(store, state)
     if (rent) expense(state, store.id, 'rent', rent, `Аренда, день ${state.day}`)
     if (k.salary) expense(state, store.id, 'salary', k.salary, `Зарплата продавца, день ${state.day}`)
   }
@@ -429,6 +430,8 @@ export function serveCustomer(state: GameState, storeId: string, customerId: num
     note: type === 'missed' ? 'Покупатель ушёл без покупки: товара нет' : missed.length ? 'Часть корзины не нашлась на полке' : undefined,
   })
   if (type === 'missed') return { ok: true, message: 'Нужного товара нет — покупатель ушёл' }
+  // первая продажа сразу украшает ларёк (цветы), а не вечером
+  if (!state.campaign.achievements.first_sale) grant(state, 'first_sale')
   return { ok: true, message: `Продажа на ${fmt(revenue)} ₽${missed.length ? ', части товара не было' : ''}` }
 }
 
@@ -672,6 +675,16 @@ export function grossProfit(state: GameState): number {
 }
 
 /** Как будет называться следующая точка сети (или null, если сеть собрана) */
+/** Точка, полученная не за деньги открытия (выкуп конкурента): имя по порядку, стартовый завоз через журнал */
+export function addAcquiredStore(state: GameState, district: DistrictId): StoreState {
+  const name = nextStoreName(state, district) ?? `Точка ${state.stores.length + 1}`
+  const store = addStore(state, name, 'shop', district)
+  store.acquired = true
+  store.queue = []
+  starterStock(state, store)
+  return store
+}
+
 export function nextStoreName(state: GameState, district: DistrictId = 'yard'): string | null {
   if (state.stores.length >= maxStores(state)) return null
   const place = DISTRICTS[district].place
@@ -733,6 +746,8 @@ export function openStore(state: GameState, district: DistrictId = 'yard'): Acti
   const failed = openStoreChecks(state).filter((c) => !c.ok)
   if (failed.length) return { ok: false, error: `Не выполнено: ${failed.map((c) => c.label.toLowerCase()).join(', ')}` }
   if (!storeSites(state).includes(district)) return { ok: false, error: 'Этот участок сейчас не сдаётся' }
+  if (extraDistrictSlot(state) && state.stores.length + 1 >= maxStores(state) && state.stores.some((s) => (s.district ?? 'yard') === district))
+    return { ok: false, error: 'Последнее место в этой главе — только в новом районе: выберите участок не там, где уже есть ваши точки' }
   const name = nextStoreName(state, district)!
   recordOp(state, { type: 'investment', storeId: null, source: 'player', lines: [], amount: -storeCost(state), category: 'open_store', note: `Открытие точки: ${name}` })
   // этап сети ставим до завоза: в него входят товары сети и скидка поставщика
@@ -750,6 +765,7 @@ export function openStore(state: GameState, district: DistrictId = 'yard'): Acti
 // ───────────────────────── автоматизация ─────────────────────────
 
 export function addRule(state: GameState, rule: Omit<Rule, 'id' | 'createdDay'>): ActionResult & { ruleId?: string } {
+  if (state.mods?.noRobots) return { ok: false, error: 'В этом прохождении без роботов: заказывайте товар сами' }
   if (state.rules.length >= RULE_LIMIT[state.stage]) return { ok: false, error: `На этапе «${stageTitle(state)}» можно не больше ${RULE_LIMIT[state.stage]} правил` }
   const err = validateRule(state, rule)
   if (err) return { ok: false, error: err }
@@ -802,7 +818,7 @@ interface PlannedLine {
 
 /** Вызывается в конце дня после обновления прогноза. Создаёт заказы с доставкой на следующее утро. */
 export function runAutomation(state: GameState): void {
-  if (!state.rules.some((r) => r.enabled)) return
+  if (state.mods?.noRobots || !state.rules.some((r) => r.enabled)) return
   // товар, который уже заказало правило выше: ключ «точка|товар» → имя правила.
   // Отмечаем только реальный заказ: если верхнее правило ничего не заказало, нижнее может сработать.
   const ordered = new Map<string, string>()

@@ -43,7 +43,7 @@ import { reconcile } from '../src/engine/reports'
 import { resolveEvent } from '../src/engine/campaign'
 import type { DistrictId, GameEvent, GameState, PathId, StoreState } from '../src/engine/types'
 
-export const T = { day: { 1: 120, 2: 60, 4: 30 } as Record<number, number>, rewind: 3, decision: 20, routine: 6 }
+export const T = { day: { 1: 100, 2: 50, 4: 25 } as Record<number, number>, rewind: 3, decision: 20, routine: 6 }
 
 export interface Milestone {
   key: string
@@ -187,7 +187,12 @@ function tryGrow(r: Run, extra = 1, site: SitePick = pickYardThenSecond): boolea
     }
     return false
   }
-  if (openStoreChecks(g).every((c) => c.ok) && availableCash(g) >= openStoreNeed(g) * extra && openStore(g, site(g, storeSites(g))).ok) {
+  // как игрок: если участок не подошёл (последнее место — только в новом районе), берёт другой из предложенных
+  const tryOpen = () => {
+    const first = site(g, storeSites(g))
+    return openStore(g, first).ok || storeSites(g).some((d) => d !== first && openStore(g, d).ok)
+  }
+  if (openStoreChecks(g).every((c) => c.ok) && availableCash(g) >= openStoreNeed(g) * extra && tryOpen()) {
     r.decide()
     if (g.stores.length === 2 && !g.rules.some((x) => x.storeId === '*')) {
       addRule(g, ROBOT('*'))
@@ -223,7 +228,7 @@ function pathPlay(r: Run, path: PathId) {
   } else if (c.path === 'delivery') {
     // кнопка «Роботам запас +1 день» висит, пока рейтинг ниже 4,6: жмём раз в две недели, не больше трёх раз
     const since6 = g.day - (c.chapterStart[6] ?? g.day)
-    for (const k of [14, 28, 42]) if (since6 >= k && c.rating < 4.6) once(`extra6-${k}`, () => robotsExtraDay(g))
+    for (const k of [14, 28, 42]) if (since6 >= k && c.rating < 4.5) once(`extra6-${k}`, () => robotsExtraDay(g))
     const order = [...g.stores].sort((a, b) => Number(b.district === 'sleep' || b.district === 'office') - Number(a.district === 'sleep' || a.district === 'office'))
     for (const st of order.slice(0, 5)) if (!c.pathStores.includes(st.id) && availableCash(g) > DELIVERY_COST * 2) once(`del-${st.id}`, () => connectDelivery(g, st.id))
   } else if (c.path === 'premium') {

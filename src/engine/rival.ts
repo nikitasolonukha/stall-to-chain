@@ -5,7 +5,7 @@
 
 import { PRODUCT_BY_ID } from './catalog'
 import { addEffect, grant, recentSummaryFor, type Task, weekResult } from './campaign'
-import { availableCash, availableProducts, expense, fmt, getStore, pushMessage, recordOp, priceBounds, setPrice, weekdayIndex } from './engine'
+import { addAcquiredStore, availableCash, availableProducts, expense, fmt, getStore, pushMessage, recordOp, priceBounds, setPrice, weekdayIndex } from './engine'
 import type { ActionResult, GameState, ProductId, Rival, StoreState } from './types'
 
 /** Название в кавычках, если их ещё нет: «Ларёк», но Магазин «На Садовой» */
@@ -17,6 +17,28 @@ export const RIVAL_BUDGET = 120000
 /** Больше этого он не копит: выкуп не дороже 800 000 ₽ */
 export const RIVAL_BUDGET_MAX = 300000
 export const RIVAL_NAME = 'Копейка'
+/** Хозяин «Копейки»: громкий, обидчивый, всё делает по воскресеньям и всегда предупреждает */
+export const RIVAL_OWNER = 'Аркадий Копейкин'
+
+/** Его следующий ход — тот же расчёт, что в воскресенье: игрок видит его заранее */
+export function rivalNextMove(state: GameState): { day: number; priceIdx: number; mood: 'calm' | 'angry' | 'broke' } | null {
+  const r = rivalActive(state)
+  if (!r) return null
+  const store = getStore(state, r.storeId)
+  // доля считается заново из текущих цен: если игрок их поменяет, поменяется и ход
+  const share = Math.round(rivalShare(state, store, r) * 1000) / 1000
+  const target = Math.min(1.05, Math.max(0.75, myIndex(state, store) * (share <= WIN_SHARE ? 0.85 : 0.92)))
+  const next = Math.round((r.priceIdx + Math.max(-0.05, Math.min(0.05, target - r.priceIdx))) * 100) / 100
+  const left = (6 - weekdayIndex(state.day) + 7) % 7
+  return { day: state.day + left, priceIdx: next, mood: r.budget < 40000 ? 'broke' : share <= WIN_SHARE ? 'angry' : 'calm' }
+}
+
+/** Реплика Аркадия накануне хода: по ней ход можно угадать */
+export function rivalLine(mood: 'calm' | 'angry' | 'broke', down: boolean, pct: number): string {
+  if (mood === 'broke') return `${RIVAL_OWNER} в чате района: «Временные трудности! Цены… ну, ${pct}%. Пока что».`
+  if (mood === 'angry') return `${RIVAL_OWNER} в чате района: «Ах так? В воскресенье — ${pct}%! Посмотрим, кто кого».`
+  return down ? `${RIVAL_OWNER} в чате района: «С воскресенья у нас ${pct}%. Вы только не плачьте».` : `${RIVAL_OWNER} в чате района: «С воскресенья ${pct}%. Качество, знаете ли, стоит денег».`
+}
 export const LOYALTY_COST = 40000
 export const LOYALTY_FEE = 0.015
 /** Доля конкурента: 0,4 × (ваш индекс цен / его)², с картой лояльности ×0,7; от 5% до 70% */
@@ -120,22 +142,28 @@ export function rivalEvening(state: GameState): void {
   r.budget = Math.min(RIVAL_BUDGET_MAX, Math.round(r.budget + r.share * 20000 - Math.max(0, 1 - r.priceIdx) * 80000 - 3000))
   if (r.streak >= WIN_STREAK) {
     // 10 дней без покупателей — он уходит; карта лояльности больше не нужна
-    closeRival(state, `${q(r.name)} ушёл: 10 дней покупатели ${q(store.name)} выбирали вас.`)
+    closeRival(state, `${q(r.name)} ушёл: 10 дней покупатели ${q(store.name)} выбирали вас. ${RIVAL_OWNER} напоследок: «Я ещё вернусь. В другом районе».`)
     grant(state, 'loyal')
     return
   }
   if (r.budget <= 0) {
-    closeRival(state, `${q(r.name)} закрылся: ценовая война съела его бюджет. Покупатели запомнили ваши цены — поток ${q(store.name)} +${Math.round((WAR_BONUS - 1) * 100)}% навсегда.`)
+    closeRival(state, `${q(r.name)} закрылся: ценовая война съела его бюджет. ${RIVAL_OWNER}: «Это был тактический манёвр». Покупатели запомнили ваши цены — поток ${q(store.name)} +${Math.round((WAR_BONUS - 1) * 100)}% навсегда.`)
     addEffect(state, { storeId: r.storeId, products: '*', mult: WAR_BONUS, from: state.day + 1, to: 1_000_000, label: 'Покупатели запомнили ваши цены' })
     grant(state, 'rival_out')
     return
+  }
+  // накануне хода он всегда предупреждает: ход можно предсказать и подготовиться
+  if (weekdayIndex(state.day) === 5) {
+    const m = rivalNextMove(state)
+    if (m && m.priceIdx !== r.priceIdx) pushMessage(state, 'info', rivalLine(m.mood, m.priceIdx < r.priceIdx, Math.round(m.priceIdx * 100)))
   }
   if (weekdayIndex(state.day) === 6) {
     // раз в неделю он держится на 8% ниже вас, а когда теряет покупателей — на 15%; двигает цены не больше чем на 5%
     const target = Math.min(1.05, Math.max(0.75, myIndex(state, store) * (r.share <= WIN_SHARE ? 0.85 : 0.92)))
     const next = Math.round((r.priceIdx + Math.max(-0.05, Math.min(0.05, target - r.priceIdx))) * 100) / 100
     if (next !== r.priceIdx) {
-      pushMessage(state, next < r.priceIdx ? 'warn' : 'info', `${q(r.name)} ${next < r.priceIdx ? 'снизил' : 'поднял'} цены: теперь ${Math.round(next * 100)}% от рекомендованных.`)
+      const slip = next > r.priceIdx && r.share <= WIN_SHARE ? ' Ошибка: покупатели и так уходили — теперь уйдут быстрее.' : ''
+      pushMessage(state, next < r.priceIdx ? 'warn' : 'info', `${q(r.name)} ${next < r.priceIdx ? 'снизил' : 'поднял'} цены: теперь ${Math.round(next * 100)}% от рекомендованных.${slip}`)
       r.priceIdx = next
     }
   }
@@ -182,9 +210,12 @@ export function buyoutRival(state: GameState): ActionResult {
   const hadCard = r.loyalty
   r.loyalty = false
   addEffect(state, { storeId: r.storeId, products: '*', mult: BUYOUT_BONUS, from: state.day + 1, to: 1_000_000, label: `Покупатели ${q(r.name)}: поток +4%` })
+  // его помещение становится вашей точкой: в главе 5 это одна из восьми, без платы за открытие
+  const home = getStore(state, r.storeId)
+  const got = addAcquiredStore(state, home.district ?? 'yard')
   grant(state, 'rival_buy')
-  pushMessage(state, 'good', `Точка ${q(r.name)} ваша: его покупатели теперь ходят в ${q(getStore(state, r.storeId).name)}, поток там +4%.${hadCard ? ' Карта лояльности отключена: процент с выручки больше не списывается.' : ''}`)
-  return { ok: true, message: `Выкупили ${q(r.name)} за ${fmt(cost)} ₽` }
+  pushMessage(state, 'good', `Точка ${q(r.name)} ваша: теперь это ${q(got.name)} рядом с ${q(home.name)}, а его покупатели ходят к вам — поток там +4%.${hadCard ? ' Карта лояльности отключена: процент с выручки больше не списывается.' : ''}`)
+  return { ok: true, message: `Выкупили ${q(r.name)} за ${fmt(cost)} ₽: у вас новая точка` }
 }
 
 export function dropLoyalty(state: GameState): ActionResult {

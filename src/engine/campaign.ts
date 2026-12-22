@@ -3,6 +3,7 @@
 // из хеша «зерно + день», а не из генератора покупателей, поэтому путь игрока, который
 // не трогает события, остаётся тем же, что в версии 1 (это держит reel.test.ts).
 
+import { makeStreetEvent, priceOk, resolveStreet, STREET_KINDS, streetKinds } from './street'
 import { KIND_CONFIG, PRODUCTS, PRODUCT_BY_ID } from './catalog'
 import {
   acceptDelivery,
@@ -53,7 +54,11 @@ export function newCampaign(): Campaign {
     events: [],
     decisions: [],
     effects: [],
-    nextEventDay: 4,
+    // первое решение — в первый же день: что выставить у входа
+    nextEventDay: 1,
+    regulars: {},
+    feature: null,
+    rush: null,
     sold: {},
     days: [],
     rival: null,
@@ -98,7 +103,7 @@ export const CHAPTERS: ChapterDef[] = [
   { n: 3, title: 'Сеть района', goal: 'Собрать сеть из 4 точек в разных районах', news: 'Для каждой точки выбираете участок: вокзал, спальный район, университет или бизнес-центр. У каждого свой спрос, аренда и выходные.' },
   { n: 4, title: 'Конкурент', goal: 'Выдержать конкурента: закрыть, выкупить или держать его долю не выше 35% 10 дней', news: 'Рядом с вашей лучшей точкой открывается дискаунтер. Цена, карта лояльности или товары, которых у него нет. События теперь случаются сами.' },
   { n: 5, title: 'Город', goal: 'Сеть из 8 точек, закупка дешевле, прибыль 450 000 ₽ за неделю', news: 'Ещё четыре точки — уже в городе, по 90 000 ₽. Можно перейти на оптовую базу (дешевле, но дольше везёт) или построить распределительный центр.' },
-  { n: 6, title: 'Свой путь', goal: 'Выбрать путь сети и довести его до конца, прибыль 650 000 ₽ за неделю', news: 'Развилка на всю игру: своя марка, доставка на дом или премиум. Каждый путь — свои вложения и своя цель; второе прохождение другим путём играется иначе.' },
+  { n: 6, title: 'Свой путь', goal: 'Выбрать путь сети и довести его до конца, прибыль 600 000 ₽ за неделю', news: 'Развилка на всю игру: своя марка, доставка на дом или премиум. Каждый путь — свои вложения и своя цель; второе прохождение другим путём играется иначе.' },
   { n: 7, title: 'Новые города', goal: 'Филиалы в трёх городах и стоимость сети 20 млн ₽', news: 'Заводской, Приморск и Столица: у каждого свой доход и цена входа. Кого поставить управляющим и когда расширять филиал — решать вам. Дальше — финал и свободная игра.' },
 ]
 
@@ -387,8 +392,8 @@ function storeRoom(state: GameState, st: StoreState, productId: ProductId): numb
 
 function makeEvent(state: GameState): GameEvent | null {
   const d = state.day
-  const kinds: GameEvent['kind'][] = []
-  if (d >= 4) kinds.push('wholesale')
+  const kinds: GameEvent['kind'][] = [...streetKinds(state)]
+  if (d >= 4 && !state.mods?.oneSupplier) kinds.push('wholesale')
   if (d >= 6) kinds.push('ad')
   if (d >= 8 && state.stage !== 'chain') kinds.push('fair')
   // с главы 4 — события, которые случаются сами, и выбор только в том, как ответить
@@ -397,6 +402,7 @@ function makeEvent(state: GameState): GameEvent | null {
   if (!kinds.length) return null
   const kind = pick(kinds, hrand(state.seed, d, 31))
   if (INCIDENTS.includes(kind)) return makeIncident(state, kind)
+  if ((STREET_KINDS as readonly string[]).includes(kind)) return makeStreetEvent(state, kind)
   if (kind === 'branch') {
     const city = pick(state.campaign.cities, hrand(state.seed, d, 34))
     const def = CITIES[city.id]
@@ -502,11 +508,16 @@ export function resolveEvent(state: GameState, uid: number, choiceId: string, fo
   const choice = ev.choices.find((x) => x.id === choiceId)
   if (!choice) return { ok: false, error: 'Нет такого варианта' }
   const cost = choiceCost(ev, choiceId)
-  if (!force && ev.kind !== 'wholesale' && cost > availableCash(state)) {
+  // бесплатный вариант (отказ) доступен всегда, даже когда касса в минусе
+  if (!force && ev.kind !== 'wholesale' && cost > 0 && cost > availableCash(state)) {
     return { ok: false, error: `Не хватает денег: нужно ${fmt(cost)} ₽, свободно ${fmt(Math.max(0, availableCash(state)))} ₽` }
   }
   let message = 'Решение принято'
-  if (INCIDENTS.includes(ev.kind)) {
+  if ((STREET_KINDS as readonly string[]).includes(ev.kind)) {
+    const r = resolveStreet(state, ev, choiceId, cost)
+    if (!r.ok) return r
+    message = r.message ?? message
+  } else if (INCIDENTS.includes(ev.kind)) {
     const r = resolveIncident(state, ev, choiceId, cost)
     if (!r.ok) return r
     message = r.message ?? message
@@ -552,6 +563,7 @@ export function effectMult(state: GameState, storeId: string, productId: Product
     if (day < e.from || day > e.to) continue
     if (e.storeId !== '*' && e.storeId !== storeId) continue
     if (e.products !== '*' && !e.products.includes(productId)) continue
+    if (!priceOk(state, storeId, productId, e.maxPrice)) continue
     m *= e.mult
   }
   return m
@@ -567,7 +579,9 @@ export function campaignMorning(state: GameState): void {
   if (weekdayIndex(state.day) === 0) c.weekly = makeWeekly(state)
   if (state.day >= c.nextEventDay && !c.events.length) {
     const ev = makeEvent(state)
-    c.nextEventDay = state.day + 5 + Math.floor(hrand(state.seed, state.day, 34) * 3)
+    // глава 1 — первую неделю решение каждый день, потом раз в день-два; главы 2–3 — раз в 3–4 дня, дальше раз в 5–7
+    const gap = c.chapter === 1 ? (state.day < 7 ? [1, 1] : [1, 2]) : c.chapter <= 3 ? [3, 4] : [5, 7]
+    c.nextEventDay = state.day + gap[0] + Math.floor(hrand(state.seed, state.day, 34) * (gap[1] - gap[0] + 1))
     if (ev) {
       c.events.push(ev)
       // в свободной игре перемотка не встаёт на каждом событии: нерешённое закроется вариантом по умолчанию

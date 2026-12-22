@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { GameState, StageId } from '../engine/types'
+import type { ActionResult, GameState, StageId } from '../engine/types'
+import { act } from '../store'
+import { quickOrder } from '../ui/fill'
 import { Mascot, UiIcon } from './icons'
 
 /** Что знает обучение о текущем положении дел */
@@ -30,6 +32,8 @@ export interface TutStep {
   freeze?: boolean
   /** шаг про открытое окно: пузырь не прячется, пока окно открыто */
   inWin?: boolean
+  /** кнопка прямо в пузыре: действие за игрока одним нажатием */
+  action?: { label: string; run: (g: GameState, storeId: string) => ActionResult }
 }
 
 // opsAtStart — счётчик созданных операций на старте обучения (журнал сворачивается, поэтому не индекс)
@@ -38,151 +42,41 @@ const hasPlayerOp = (c: TutCtx, type: string) => {
   return fresh > 0 && c.game.ops.slice(-fresh).some((o) => o.source === 'player' && o.type === type)
 }
 
+// Четыре шага до первой продажи — 10–15 секунд. Остальное игра объясняет, когда оно впервые нужно
+// (подсказка над улицей, мигающая кнопка): склад, роботы, развитие, перемотка.
 export const TUTORIAL: TutStep[] = [
   {
     target: '.world-box',
-    title: (st) => (st === 'stall' ? 'Это ваш ларёк' : st === 'shop' ? 'Это ваш магазин' : 'Это точка вашей сети'),
+    title: (st) => (st === 'stall' ? 'Это ваш ларёк' : 'Это ваша точка'),
     text: (st) =>
       st === 'stall'
-        ? 'Здесь вы торгуете. К прилавку подходят покупатели, на полках виден товар. Если это новая игра, у вас 5 000 ₽ и пустые полки. Пройдём первый день вместе.'
-        : 'Здесь вы торгуете. К прилавку подходят покупатели, на полках виден товар. Повторим, где что находится, на вашей текущей игре.',
-    pause: true,
-  },
-  {
-    target: '[data-tut="cash"]',
-    title: 'Касса бизнеса',
-    text: 'Деньги магазина. Из них вы платите поставщику, аренду и зарплату. Выручка от покупателей тоже падает сюда.',
-    pause: true,
-  },
-  {
-    target: '[data-tut="owner"]',
-    title: 'Копилка владельца',
-    text: 'Ваши личные деньги. Нажмите на неё, когда захотите забрать часть прибыли себе. Только помните: на закупки их уже не потратить.',
-    pause: true,
-  },
-  {
-    target: '[data-tut="level"]',
-    title: 'Уровень',
-    text: (st) =>
-      st === 'chain'
-        ? 'Полоса показывает, сколько точек в сети и когда можно открыть следующую. Она растёт от прибыли, дней работы и свободных денег.'
-        : `Полоса показывает путь до ${st === 'stall' ? 'магазина' : 'сети'}. Она растёт от выручки, дней работы и свободных денег. Заполнится — можно расти.`,
-    pause: true,
-  },
-  {
-    target: '[data-win="stock"]',
-    title: 'Откройте склад',
-    text: 'Товар закупают на складе. Нажмите «Склад».',
-    done: (c) => c.win === 'stock',
-    pause: true,
-  },
-  {
-    target: '.pcard',
-    inWin: true,
-    title: 'Карточка товара',
-    text: 'Сверху — сколько лежит на полке. «Спрос» — сколько штук берут в день. Кнопками − и + меняются цена и количество в заказе.',
-    pause: true,
-  },
-  {
-    target: '[data-tut="fill"]',
-    inWin: true,
-    title: 'Помощник посчитает',
-    text: 'Нажмите — помощник сам впишет, сколько каждого товара взять, чтобы хватило на 2 дня. Деньги на аренду он оставит.',
-    click: true,
-    done: (c) => c.game.deliveries.length > c.deliveriesAtStart || hasPlayerOp(c, 'purchase'),
-    pause: true,
-  },
-  {
-    target: '[data-tut="order"]',
-    inWin: true,
-    title: 'Заказать',
-    text: 'Внизу видна сумма заказа. Нажмите «Заказать у поставщика». Деньги спишутся, только когда примете товар.',
-    done: (c) => c.game.deliveries.length > c.deliveriesAtStart || hasPlayerOp(c, 'purchase'),
-    pause: true,
-  },
-  {
-    target: '.gwin-close',
-    inWin: true,
-    title: 'Закройте окно',
-    text: 'Пока окно открыто, время стоит. Закройте его крестиком.',
-    done: (c) => c.win === null,
+        ? 'Полки пустые, в кассе 5 000 ₽. Закажем товар на 2 дня — помощник сам посчитает, сколько чего взять.'
+        : 'Закажем товар на 2 дня — помощник сам посчитает, сколько чего взять.',
+    action: { label: 'Заказать товар', run: quickOrder },
+    done: (c) => c.game.deliveries.length > c.deliveriesAtStart || hasPlayerOp(c, 'purchase') || Object.values(c.game.stores[0].stock).some((n) => n > 0),
     pause: true,
   },
   {
     target: '.truck',
     title: 'Приехал поставщик',
-    text: 'Нажмите на грузовик — товар встанет на полки, а касса оплатит поставку. Если не нажать, через час примет помощник.',
+    text: 'Нажмите на грузовик — товар встанет на полки.',
     done: (c) => !c.game.deliveries.some((d) => d.status === 'arrived'),
-    waiting: 'Ждём грузовик…',
+    waiting: 'Грузовик едет…',
     pause: true,
   },
   {
     target: '[data-tut="play"]',
     title: 'Открываемся!',
-    text: 'Нажмите ▶ — часы пойдут с 8:00 до 22:00, начнут приходить покупатели. Кнопки ×2 и ×4 ускоряют время.',
+    text: 'Нажмите ▶ — начнётся день, придут покупатели.',
     done: (c) => c.running,
   },
   {
     target: '.customer',
     title: 'Первый покупатель',
-    text: 'Время остановилось, покупатель ждёт вас. Над ним корзина: что он хочет купить. Нажмите на покупателя — продадите сразу, над кассой выскочит монетка. В обычной игре продавец обслуживает и сам, но только тех, кто дошёл до прилавка, и медленнее вас.',
+    text: 'Над ним корзина — что он хочет. Нажмите на покупателя, чтобы продать.',
     done: (c) => hasPlayerOp(c, 'sale') || hasPlayerOp(c, 'missed'),
     freeze: true,
-    waiting: 'Ждём первого покупателя… Он придёт справа и встанет у прилавка, время замрёт.',
-  },
-  {
-    target: '.ticker',
-    title: 'Лента событий',
-    text: 'Тут коротко всё, что случилось: продажи, поставки, расходы. Нажмите на ленту, и откроется полный журнал.',
-    pause: true,
-  },
-  {
-    target: '[data-win="auto"]',
-    title: 'Роботы',
-    text: 'Здесь собирают роботов, которые каждый вечер сами заказывают товар. Первый робот доступен уже в ларьке — так полки не опустеют.',
-    pause: true,
-  },
-  {
-    target: '[data-win="ops"]',
-    title: 'Журнал',
-    text: 'Каждая продажа, поставка и расход с поиском и фильтрами. У каждой записи видно, сколько стало в кассе и на полке.',
-    pause: true,
-  },
-  {
-    target: '[data-win="report"]',
-    title: 'Отчёт',
-    text: 'Сколько заработали и на что потратили. Печати «сходится» подтверждают, что касса и полки совпадают с журналом.',
-    pause: true,
-  },
-  {
-    target: '[data-win="adapt"]',
-    title: 'Прогноз',
-    text: 'Помощник учится: каждый вечер уточняет, сколько какого товара у вас спрашивают. Чем дольше играете, тем точнее заказы.',
-    pause: true,
-  },
-  {
-    target: '[data-win="growth"]',
-    title: 'Развитие',
-    text: 'Карта роста: ларёк → магазин → сеть. Показывает, что осталось сделать до следующего уровня.',
-    pause: true,
-  },
-  {
-    target: '[data-win="sim"]',
-    title: 'Перемотка',
-    text: 'Промотать сразу 7, 30 или 90 дней. Удобно, когда роботы настроены.',
-    pause: true,
-  },
-  {
-    target: '[data-tut="end-day"]',
-    title: 'Конец дня',
-    text: 'В 22:00 магазин закроется и покажет итоги дня. Можно закрыть и раньше этой кнопкой.',
-    pause: true,
-  },
-  {
-    target: '[data-tut="help"]',
-    title: 'Готово!',
-    text: 'Забудете, что где, — нажмите «Обучение», и я покажу ещё раз. Удачной торговли!',
-    pause: true,
+    waiting: 'Идёт первый покупатель…',
   },
 ]
 
@@ -221,7 +115,7 @@ function useTargetRect(selector: string | undefined): Rect | null {
   return rect
 }
 
-export function Tutorial({ step, index, total, onNext, onSkip, musicOn, onMusic, stage }: { step: TutStep; index: number; total: number; onNext: () => void; onSkip: () => void; musicOn: boolean; onMusic: () => void; stage: StageId }) {
+export function Tutorial({ step, index, total, onNext, onSkip, musicOn, onMusic, stage, storeId }: { step: TutStep; index: number; total: number; onNext: () => void; onSkip: () => void; musicOn: boolean; onMusic: () => void; stage: StageId; storeId: string }) {
   const title = typeof step.title === 'function' ? step.title(stage) : step.title
   const text = typeof step.text === 'function' ? step.text(stage) : step.text
   const rect = useTargetRect(step.target)
@@ -296,7 +190,7 @@ export function Tutorial({ step, index, total, onNext, onSkip, musicOn, onMusic,
             <b>{title}</b>
           </div>
           {/* панель под затемнением, поэтому музыку можно выключить прямо отсюда */}
-          <button className="tut-music" onClick={onMusic} aria-pressed={musicOn} title={musicOn ? 'Выключить музыку (M)' : 'Включить музыку (M)'} aria-label="Музыка">
+          <button className="tut-music" onClick={onMusic} aria-pressed={musicOn} title={musicOn ? 'Выключить звук (M)' : 'Включить звук (M)'} aria-label="Звук">
             <UiIcon name={musicOn ? 'music' : 'mute'} size={22} />
           </button>
         </div>
@@ -305,7 +199,11 @@ export function Tutorial({ step, index, total, onNext, onSkip, musicOn, onMusic,
           <button className="tut-skip" onClick={onSkip}>
             Пропустить обучение
           </button>
-          {needAction ? (
+          {step.action ? (
+            <button className="gbtn green" onClick={() => act((g) => step.action!.run(g, storeId))} autoFocus>
+              {step.action.label}
+            </button>
+          ) : needAction ? (
             <span className="tut-do">
               <UiIcon name="hand" size={20} /> нажмите на подсвеченное
               <button className="tut-skip" onClick={onNext} title="Пропустить этот шаг">
@@ -319,7 +217,7 @@ export function Tutorial({ step, index, total, onNext, onSkip, musicOn, onMusic,
           )}
         </div>
       </div>
-      {hole && needAction && (
+      {hole && needAction && !step.action && (
         <div className="tut-hand" style={{ left: hole.x + hole.w / 2 - 10, top: hole.y + hole.h / 2 - 4 }}>
           <UiIcon name="hand" size={48} />
         </div>

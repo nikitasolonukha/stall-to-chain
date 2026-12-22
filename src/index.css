@@ -3661,3 +3661,216 @@ button.hud-card:active {
 .finale-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
 .finale-grid .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; }
 .finale-grid .tile b { font-size: 1.05rem; }
+
+/* предмет, поставленный решением игрока, появляется с подскоком */
+.prop-pop {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: prop-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+@keyframes prop-pop {
+  from {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prop-pop {
+    animation: none;
+  }
+}
+
+/* итог дня одной фразой */
+.sum-verdict {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  background: #fff1c2;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  line-height: 1.35;
+}
+/* застрял: причина и два выхода */
+.coach.stuck {
+  align-items: flex-start;
+}
+.stuck-exits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  align-items: center;
+}
+
+/* конфетти: открытие точки, новый уровень */
+.confetti {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 90;
+  overflow: hidden;
+}
+.confetti i {
+  position: absolute;
+  top: -20px;
+  width: 9px;
+  height: 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 2px;
+  animation: confetti-fall 1.8s cubic-bezier(0.3, 0.6, 0.5, 1) forwards;
+}
+@keyframes confetti-fall {
+  to {
+    top: 105%;
+    transform: rotate(540deg) translateX(30px);
+  }
+}
+/* монеты летят из рук покупателя в кассу */
+.fly-coins i {
+  position: fixed;
+  z-index: 80;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffe58a, #f5b700 60%, #c8901a);
+  border: 2px solid var(--ink);
+  pointer-events: none;
+  animation: coin-fly 0.7s cubic-bezier(0.5, -0.4, 0.7, 1) forwards;
+}
+@keyframes coin-fly {
+  to {
+    transform: translate(var(--dx), var(--dy)) scale(0.6);
+    opacity: 0.4;
+  }
+}
+/* касса подпрыгивает, когда в неё упали деньги */
+.hud-card.money.bump {
+  animation: bump 0.35s ease-out;
+}
+@keyframes bump {
+  40% {
+    transform: scale(1.06);
+  }
+}
+/* полки вспыхивают, когда приняли товар */
+.world-box.restock .shelf-glow {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fly-coins,
+  .confetti {
+    display: none;
+  }
+  .hud-card.money.bump {
+    animation: none;
+  }
+}
+
+.w-tag {
+  font: 800 12px Rubik, sans-serif;
+  fill: #3b2a1a;
+}
+
+.rain line {
+  animation: rain-fall 0.6s linear infinite;
+}
+@keyframes rain-fall {
+  to {
+    transform: translate(-8px, 26px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rain line {
+    animation: none;
+  }
+}
+
+/* вызов друга и испытание дня */
+.mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  background: #fff1c2;
+  border: var(--border);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+  font-size: 14px;
+}
+.mode-bar .linkish {
+  margin-left: auto;
+}
+.share-win {
+  max-width: 640px;
+}
+.share-body {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) 1fr;
+  gap: 14px;
+  align-items: start;
+}
+.share-preview {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  border: var(--border);
+  border-radius: 14px;
+  background: var(--paper-2);
+  display: grid;
+  place-items: center;
+}
+.share-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.share-actions .gbtn {
+  text-align: center;
+  text-decoration: none;
+}
+@media (max-width: 640px) {
+  .share-body {
+    grid-template-columns: 1fr;
+  }
+  .share-preview {
+    max-height: 46vh;
+    width: auto;
+    justify-self: center;
+  }
+}
+
+/* лица героев */
+.face {
+  flex: none;
+  display: block;
+}
+.rival-who {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 6px 0 8px;
+  font-size: 14px;
+}
+.rival-next {
+  margin-top: 4px;
+  padding: 4px 8px;
+  background: #ffe3dc;
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+/* второе прохождение */
+.second-run {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 2px dashed rgba(59, 42, 26, 0.3);
+}
+.second-run-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

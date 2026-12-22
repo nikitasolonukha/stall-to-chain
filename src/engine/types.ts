@@ -43,6 +43,8 @@ export interface StoreState {
   kind: StoreKind
   /** Район. Нет поля (сохранения версии 1) — обычный двор */
   district?: DistrictId
+  /** Точка выкуплена у конкурента: в лимит точек не входит, место под свою не занимает */
+  acquired?: boolean
   /** Премиум-ремонт (путь «Премиум»): покупатели меньше смотрят на цену */
   premium?: boolean
   openedDay: number
@@ -196,7 +198,15 @@ export interface GameMessage {
   text: string
 }
 
+/** Условия второго прохождения: без них игра как обычно */
+export interface GameMods {
+  rent?: boolean
+  oneSupplier?: boolean
+  noRobots?: boolean
+}
+
 export interface GameState {
+  mods?: GameMods
   /** 1 — версия 1 (без глав), 2 — с главами и событиями; старые сохранения переводятся в loadSave */
   schema: 2
   seed: number
@@ -261,7 +271,7 @@ export interface EventChoice {
   cost?: number
 }
 
-export type EventKind = 'wholesale' | 'ad' | 'fair' | 'rival' | 'heat' | 'fridge' | 'inspection' | 'supply' | 'holiday' | 'contract' | 'branch'
+export type EventKind = 'wholesale' | 'ad' | 'fair' | 'feature' | 'rush' | 'regular' | 'rival' | 'heat' | 'fridge' | 'inspection' | 'supply' | 'holiday' | 'contract' | 'branch'
 
 export type SupplierId = 'base' | 'bulk'
 export type PathId = 'brand' | 'delivery' | 'premium'
@@ -303,6 +313,8 @@ export interface GameEvent {
   cost?: number
   /** День, на который рассчитано событие (ярмарка в субботу) */
   target?: number
+  /** Постоянный покупатель, который просит (id из REGULARS) */
+  who?: string
 }
 
 /** Временный множитель спроса: реклама, ярмарка, жара. Действует с from по to включительно */
@@ -315,9 +327,17 @@ export interface Effect {
   from: number
   to: number
   label: string
+  /** Эффект работает, только пока цена в точке не выше этой (обещание постоянному покупателю) */
+  maxPrice?: number
 }
 
 export interface Campaign {
+  /** Постоянные покупатели: когда познакомились и согласился ли игрок на их просьбу */
+  regulars: Record<string, { met: number; yes: boolean }>
+  /** Товар у входа (рисуется на улице) */
+  feature: { storeId: string; productId: ProductId; to: number } | null
+  /** Столик у остановки на день толпы */
+  rush: { storeId: string; day: number } | null
   chapter: number
   /** День начала каждой главы: ключ — номер главы */
   chapterStart: Record<string, number>

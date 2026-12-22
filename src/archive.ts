@@ -63,13 +63,21 @@ export async function loadArchive(game: GameState, from: number, to: number): Pr
   return { ops, loaded, summaryOnly: summaryOnly.sort((a, b) => a - b), cut }
 }
 
-/** Удалить архивы других игр (после «Заново» или от старых сохранений) */
+// У вызова друга и испытания дня свои игры: метка начинается с «c» и «d», основная — с «g».
+// Каждая ячейка чистит только свои архивы и не трогает чужие.
+const slotOf = (id: string) => id.charAt(0)
+
+/** Удалить архивы других игр этой же ячейки (после «Заново» или от старых сохранений) */
 export async function pruneArchive(archiveId: string): Promise<void> {
   const all = (await keys(db)) as string[]
-  const stale = all.filter((k) => !k.startsWith(`${archiveId}|`))
+  const stale = all.filter((k) => slotOf(k) === slotOf(archiveId) && !k.startsWith(`${archiveId}|`))
   if (stale.length) await delMany(stale, db)
 }
 
-export async function clearArchive(): Promise<void> {
-  await clear(db)
+/** Очистить архивы ячейки (по умолчанию основной игры) */
+export async function clearArchive(slot = 'g'): Promise<void> {
+  const all = (await keys(db)) as string[]
+  const mine = all.filter((k) => slotOf(k) === slot)
+  if (mine.length === all.length) await clear(db)
+  else if (mine.length) await delMany(mine, db)
 }

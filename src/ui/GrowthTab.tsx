@@ -1,6 +1,7 @@
+import { ShareSection } from './ShareUI'
 import { useState } from 'react'
 import { DISTRICTS, KIND_CONFIG, STAGE_INFO, STAGE_ORDER, stageRank } from '../engine/catalog'
-import { maxStores, storeCost } from '../engine/city'
+import { extraDistrictSlot, maxStores, storeCost } from '../engine/city'
 import { nextStoreName, openStore, openStoreChecks, storeSites, upgradeChecks, upgradeToShop, type Check } from '../engine/engine'
 import type { DistrictId, GameState, StageId } from '../engine/types'
 import { num, rub } from './format'
@@ -12,11 +13,13 @@ import { ChapterSection, CitySection, CollectionSection, DecisionsList, PathSect
 
 const STAGE_ICON: Record<StageId, UiIconName> = { stall: 'store', shop: 'store', chain: 'chain' }
 
-export function GrowthTab({ game, onStoreOpened }: { game: GameState; onStoreOpened: (id: string) => void }) {
+export function GrowthTab({ game, onStoreOpened, onShare }: { game: GameState; onStoreOpened: (id: string) => void; onShare: () => void }) {
   const cur = stageRank(game.stage)
-  const sites = storeSites(game)
+  // последнее место главы 3 — только в новом районе: участки там, где уже есть точки, не предлагаем
+  const lastSlot = extraDistrictSlot(game) && game.stores.length + 1 >= maxStores(game)
+  const sites = storeSites(game).filter((d) => !lastSlot || !game.stores.some((s) => (s.district ?? 'yard') === d))
   const [pickedSite, setSite] = useState<DistrictId>('yard')
-  const site = sites.includes(pickedSite) ? pickedSite : 'yard'
+  const site = sites.includes(pickedSite) ? pickedSite : sites[0]
   const goal =
     game.stage === 'stall'
       ? { title: 'Перестроить ларёк в магазин', checks: upgradeChecks(game), action: 'Перестроить за 20 000 ₽', run: () => act((g) => upgradeToShop(g)) }
@@ -46,6 +49,7 @@ export function GrowthTab({ game, onStoreOpened }: { game: GameState; onStoreOpe
       <RegionSection game={game} />
       <PathSection game={game} />
       <CitySection game={game} />
+      <ShareSection onShare={onShare} />
 
       <div className="roadmap">
         {STAGE_ORDER.map((s, i) => {
@@ -108,6 +112,7 @@ export function GrowthTab({ game, onStoreOpened }: { game: GameState; onStoreOpe
             <Condition key={c.label} c={c} />
           ))}
         </div>
+        {lastSlot && <p className="small">Все точки в одном районе, а глава просит второй: последнее место — только в новом районе.</p>}
         {game.stage !== 'stall' && <SitePicker sites={sites} value={site} onChange={setSite} />}
         <button className="gbtn green big" disabled={!ready} onClick={goal.run}>
           {goal.action}

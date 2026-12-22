@@ -1,17 +1,19 @@
 import { useEffect, useState } from 'react'
+import { play } from '../game/sfx'
 // Интерфейс кампании: событие с выбором, завершение главы, экран возвращения, цель дня на сцене,
 // раздел «Глава» и «Коллекция» в окне развития.
 
 import { BRAND_COST, BRAND_DEMAND, BRAND_QUALITY_COST, choosePath, connectDelivery, COURIER_DAILY, DELIVERY_COST, launchBrand, PATH_CHAPTER, PATHS, PREMIUM_COST, premiumIndex, raiseQuality, renovate } from '../engine/path'
 import { availableProducts } from '../engine/engine'
 import { CITIES, CITY_ORDER, finaleStats, LEVEL_MULT, MANAGERS, type ManagerId, networkValue, openCity, REGION_CHAPTER, upgradeCity, upgradeCost, cityIncome } from '../engine/regions'
-import { robotsCover, robotsExtraDay, buildDC, CITY_CHAPTER, DC_COST, DC_DAILY, dcSavingsEstimate, setSupplier, SUPPLIERS } from '../engine/city'
-import { q, buyLoyalty, buyoutCost, buyoutRival, dropLoyalty, LOYALTY_COST, LOYALTY_FEE, myIndex, setStorePriceLevel, WIN_SHARE, WIN_STREAK } from '../engine/rival'
+import { robotsCover, robotsExtraDay, buildDC, CITY_CHAPTER, CITY_STORE_COST, DC_COST, DC_DAILY, dcSavingsEstimate, setSupplier, SUPPLIERS } from '../engine/city'
+import { q, buyLoyalty, buyoutCost, buyoutRival, dropLoyalty, LOYALTY_COST, LOYALTY_FEE, myIndex, RIVAL_OWNER, rivalNextMove, setStorePriceLevel, WIN_SHARE, WIN_STREAK } from '../engine/rival'
+import { Face } from '../game/Face'
 import { ACHIEVEMENTS, CHAPTERS, LAST_CHAPTER, chapterDef, chapterTasks, goalProgress, nearestTask, resolveEvent, type Task } from '../engine/campaign'
 import { availableCash, fmt } from '../engine/engine'
-import type { GameEvent, GameState, Goal, PathId, SupplierId } from '../engine/types'
+import type { GameEvent, GameMods, GameState, Goal, PathId, SupplierId } from '../engine/types'
 import { UiIcon } from '../game/icons'
-import { act } from '../store'
+import { act, newGame } from '../store'
 import { num, rub } from './format'
 import { useDialog } from './useDialog'
 
@@ -56,7 +58,11 @@ export function EventModal({ game, ev, onLater }: { game: GameState; ev: GameEve
           <p className="small muted">Свободно {rub(free)}. Решить можно до конца дня, потом выберется «{ev.choices.find((c) => c.id === ev.fallback)?.label}».</p>
           <div className="event-choices">
             {ev.choices.map((c, i) => (
-              <button key={c.id} className={`gbtn ${i === 0 ? 'green' : ''} event-choice`} onClick={() => armed && act((g) => resolveEvent(g, ev.uid, c.id))}>
+              <button key={c.id} className={`gbtn ${i === 0 ? 'green' : ''} event-choice`} onClick={() => {
+                if (!armed) return
+                const r = act((g) => resolveEvent(g, ev.uid, c.id))
+                if (r?.ok) play('pick')
+              }}>
                 <b>{c.label}</b>
                 <span>{c.hint}</span>
               </button>
@@ -138,6 +144,38 @@ function Finale({ game }: { game: GameState }) {
         Путь: {f.path ? PATHS[f.path].title : '—'}. Решений по событиям: {f.decisions}. Дальше — свободная игра: цели недели, события и рекорды остаются. Другой путь в главе 6 — повод начать
         заново.
       </span>
+      <SecondRun />
+    </div>
+  )
+}
+
+export const MODS: { id: keyof GameMods; title: string; text: string }[] = [
+  { id: 'rent', title: 'Дорогая аренда', text: 'аренда всех точек в полтора раза выше — каждая точка должна окупаться' },
+  { id: 'oneSupplier', title: 'Один поставщик', text: 'ни оптовика, ни распределительного центра, ни оптовых предложений' },
+  { id: 'noRobots', title: 'Без роботов', text: 'все заказы — руками, автозаказ не включить' },
+]
+
+/** Второе прохождение с одним условием на выбор */
+function SecondRun() {
+  const [pick, setPick] = useState<keyof GameMods | null>(null)
+  return (
+    <div className="second-run">
+      <b>Второе прохождение с условием</b>
+      <div className="second-run-list" role="radiogroup" aria-label="Условие второго прохождения">
+        {MODS.map((m) => (
+          <button key={m.id} role="radio" aria-checked={pick === m.id} className={`gbtn small ${pick === m.id ? 'green' : ''}`} onClick={() => setPick(m.id)}>
+            {m.title}
+          </button>
+        ))}
+      </div>
+      {pick && (
+        <>
+          <span className="small">{MODS.find((m) => m.id === pick)!.text}. Текущая игра заменится новой.</span>
+          <button className="gbtn red" onClick={() => void newGame(undefined, { [pick]: true })}>
+            Начать заново: {MODS.find((m) => m.id === pick)!.title.toLowerCase()}
+          </button>
+        </>
+      )}
     </div>
   )
 }
@@ -304,6 +342,7 @@ export function ChapterSection({ game }: { game: GameState }) {
         </span>
       </h3>
       {!ch.done && <p className="small muted chapter-news">{chapterDef(ch.n)!.news}</p>}
+      {ch.done && <Finale game={game} />}
       <div className="quest-list">
         {tasks.map((t) => (
           <div key={t.label} className={`cond ${t.ok ? 'ok' : ''}`}>
@@ -340,6 +379,7 @@ export function RivalSection({ game }: { game: GameState }) {
   const mine = Math.round(myIndex(game, store) * 100)
   const level = (k: number) => act((g) => setStorePriceLevel(g, store.id, k))
   const buyout = buyoutCost(game)
+  const next = rivalNextMove(game)
   return (
     <section className="quest rival-quest">
       <h3 className="sec-title">
@@ -356,6 +396,18 @@ export function RivalSection({ game }: { game: GameState }) {
         </>
       ) : (
         <>
+          <div className="rival-who">
+            <Face who="rival" mood={next?.mood ?? 'calm'} />
+            <div>
+              <b>{RIVAL_OWNER}</b>, хозяин дискаунтера. Громкий, обидчивый, ходит по воскресеньям и всегда предупреждает накануне.
+              {next && (
+                <div className="rival-next">
+                  Его ход в {next.day === game.day ? 'это воскресенье' : `${next.day}-й день`}: цены {next.priceIdx === r.priceIdx ? `останутся ${Math.round(r.priceIdx * 100)}%` : `${next.priceIdx < r.priceIdx ? 'вниз' : 'вверх'} до ${Math.round(next.priceIdx * 100)}%`}
+                  {next.mood === 'angry' ? ' — злится, что теряет покупателей' : next.mood === 'broke' ? ' — денег почти нет, может и сдаться' : ''}.
+                </div>
+              )}
+            </div>
+          </div>
           <p className="small muted">
             {open ? `Рядом с ${q(store.name)} с ${r.opens}-го дня.` : `Откроется рядом с ${q(store.name)} в ${r.opens}-й день.`} Нет у него: сыр, яблоки, пицца, хозтовары. По воскресеньям он
             подстраивает цены под ваши; когда теряет покупателей — снижает сильнее и сам тратит на это деньги.
@@ -397,7 +449,10 @@ export function RivalSection({ game }: { game: GameState }) {
             </button>
           </div>
           <p className="small muted">
-            Карта: доля его покупателей меньше на 40%, но пока он рядом, каждый вечер {LOYALTY_FEE * 100}% выручки сети уходит на скидки. 10 дней его доли не выше 35% — он уходит. Ценовая война: когда его бюджет кончится, поток вашей точки +5% навсегда. Выкуп: дорого, зато сразу, поток +4%.
+            Карта: доля его покупателей меньше на 40%, но пока он рядом, каждый вечер {LOYALTY_FEE * 100}% выручки сети уходит на скидки. 10 дней его доли не выше 35% — он уходит. Ценовая война: когда его бюджет кончится, поток вашей точки +5% навсегда.
+          </p>
+          <p className="small rival-buyout-note">
+            <b>Выкуп выгоден, когда вы и так собираетесь расти:</b> его помещение станет вашей точкой (открытие новой стоит {rub(CITY_STORE_COST)}), его покупатели перейдут к вам (+4%), и конкурент исчезнет сегодня, без недель войны. Сейчас его бюджет {rub(Math.max(0, r.budget))}: когда ваши цены ниже его, бюджет тает, и выкуп дешевеет.
           </p>
         </>
       )}
@@ -500,7 +555,7 @@ export function PathSection({ game }: { game: GameState }) {
           <p className="small muted">
             Рейтинг {c.rating.toFixed(2).replace('.', ',')} из 5: растёт, когда в подключённых точках почти никто не уходит ни с чем, и падает, когда полки пустые. Курьеры — {rub(COURIER_DAILY)} в день на точку.
           </p>
-          {c.rating < 4.6 && (
+          {c.rating < 4.5 && (
             <button className="gbtn" onClick={() => act((g) => robotsExtraDay(g))}>
               Роботам запас +1 день (сейчас {robotsCover(game) != null ? num(robotsCover(game)!) : '—'} дн.)
             </button>

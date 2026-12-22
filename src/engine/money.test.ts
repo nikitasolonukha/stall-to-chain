@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { LOAN_LIMIT, RESERVE_DAYS } from './catalog'
 import {
+  storeSites,
   acceptDelivery,
   addRule,
   availableCash,
@@ -21,6 +22,7 @@ import {
   withdraw,
 } from './engine'
 import { reconcile, summarize } from './reports'
+import { extraDistrictSlot } from './city'
 import type { GameState } from './types'
 
 const allOk = (g: GameState) => {
@@ -150,7 +152,14 @@ describe('развитие сети', () => {
     }
     expect(g.stores).toHaveLength(4)
     for (let i = 1; i < opened.length; i++) expect(opened[i] - opened[i - 1]).toBeGreaterThanOrEqual(5)
-    expect(nextStoreName(g)).toBeNull()
+    if (extraDistrictSlot(g)) {
+      // все четыре во дворе, а глава 3 просит второй район: последнее место есть, но только в новом районе — без тупика
+      for (let i = 0; i < 60 && !openStoreChecks(g).every((c) => c.ok); i++) endDay(g)
+      const yard = openStore(g, 'yard')
+      expect(!yard.ok && yard.error).toMatch(/новом районе/)
+      expect(openStore(g, storeSites(g)[1]).ok).toBe(true)
+      expect(nextStoreName(g)).toBeNull()
+    } else expect(nextStoreName(g)).toBeNull()
     allOk(g)
   })
 })

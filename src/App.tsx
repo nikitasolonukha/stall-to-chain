@@ -6,19 +6,28 @@ import type { Customer, Delivery, GameState, OpSource, StageId } from './engine/
 import { UiIcon, type UiIconName } from './game/icons'
 import { daySummary, stageProgress, tickCard, type DaySummary } from './game/progress'
 import { music } from './game/music'
+import { play, setSfx } from './game/sfx'
+import { Confetti, FlyCoins, type Coin } from './game/Celebrate'
 import { TUTORIAL, Tutorial } from './game/Tutorial'
 import { DAY_END, DAY_START, WALK_MS, World, type Leaving } from './game/World'
 import { useDialog } from './ui/useDialog'
-import { act, loadGame, newGame, takeOverTab, useGame } from './store'
+import { act, loadGame, newGame, selectSlot, takeOverTab, toast, useGame } from './store'
+import { ChallengeBar, DailyBar, ModeResult, ShareModal } from './ui/ShareUI'
+import { MODS } from './ui/CampaignUI'
+import { DAILY_DAYS, dailySeed, decodeChallenge, saveDailyBest, todayKey } from './ui/share'
+import { networkValue } from './engine/regions'
 import { AdaptationTab } from './ui/AdaptationTab'
 import { AutomationTab } from './ui/AutomationTab'
-import { describeOp, rub } from './ui/format'
+import { describeOp, num, rub } from './ui/format'
 import { GrowthTab } from './ui/GrowthTab'
 import { OpsTab, opIcon } from './ui/OpsTab'
 import { ProductsTab } from './ui/ProductsTab'
 import { ReportTab } from './ui/ReportTab'
 import { SimTab } from './ui/SimTab'
 import { ackChapters } from './engine/campaign'
+import { dayVerdict, stuckAdvice, type StuckAdvice } from './engine/advice'
+import { setStorePriceLevel } from './engine/rival'
+import { robotsExtraDay } from './engine/city'
 import { ChapterModal, EventModal, GoalPill, WelcomeModal, chapterProgress } from './ui/CampaignUI'
 
 type WinId = 'stock' | 'auto' | 'ops' | 'report' | 'adapt' | 'growth' | 'sim'
@@ -33,7 +42,7 @@ const DOCK: { id: WinId; label: string; short?: string; icon: UiIconName; title:
 ]
 
 /** Игровых минут за реальную секунду на скорости ×1: день 8:00–22:00 (840 мин) длится 2 минуты */
-const MIN_PER_SEC = 7
+const MIN_PER_SEC = 8.4 // день 8:00–22:00 — 100 с на ×1, 50 с на ×2, 25 с на ×4
 /** Сколько игровых минут продавец тратит на одного покупателя */
 const SERVICE_MIN = { stall: 11, shop: 4.5 }
 /** Через сколько игровых минут помощник сам принимает приехавшую поставку */
@@ -61,6 +70,14 @@ function arrivalShare(t: number): number {
   return ARRIVAL_CDF[i] + (ARRIVAL_CDF[i + 1] - ARRIVAL_CDF[i]) * (x - i)
 }
 
+// Какая игра открыта: своя, вызов друга (?c=…) или испытание дня (?daily=1). Код из ссылки — чужие данные.
+const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '')
+const CHALLENGE = decodeChallenge(params.get('c'))
+const BAD_LINK = params.has('c') && !CHALLENGE
+const DAILY = !CHALLENGE && params.has('daily') ? todayKey() : null
+if (CHALLENGE) selectSlot('challenge', { seed: CHALLENGE.seed, mods: CHALLENGE.mods })
+else if (DAILY) selectSlot('daily', { seed: dailySeed(DAILY) })
+
 export default function App() {
   const { game, rev, toasts, saveState, loaded, stale } = useGame()
   // после «Да/Нет» в «Заново» кнопки дока сдвигаются: второй клик двойного нажатия не должен попасть в соседнюю кнопку
@@ -72,12 +89,39 @@ export default function App() {
   const [minute, setMinute] = useState(DAY_START)
   const [leaving, setLeaving] = useState<Leaving[]>([])
   const [summary, setSummary] = useState<DaySummary | null>(null)
+  const [stuckHidden, setStuckHidden] = useState(0)
+  const [share, setShare] = useState(false)
+  const [modeSeen, setModeSeen] = useState(false)
+  const [coins, setCoins] = useState<Coin[]>([])
+  const [burst, setBurst] = useState(0)
+  const [bump, setBump] = useState(false)
+  const coinId = useRef(1)
+  const lastTap = useRef<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => (lastTap.current = { x: e.clientX, y: e.clientY })
+    window.addEventListener('pointerdown', onDown, true)
+    return () => window.removeEventListener('pointerdown', onDown, true)
+  }, [])
+  /** монета из точки нажатия в кассу */
+  const flyCoin = useCallback(() => {
+    const from = lastTap.current
+    const to = document.querySelector('[data-tut="cash"]')?.getBoundingClientRect()
+    if (!from || !to) return
+    const c = { id: coinId.current++, x: from.x, y: from.y, dx: to.x + 28 - from.x, dy: to.y + to.height / 2 - from.y }
+    setCoins((l) => [...l.slice(-6), c])
+    setTimeout(() => {
+      setCoins((l) => l.filter((x) => x.id !== c.id))
+      setBump(true)
+      setTimeout(() => setBump(false), 360)
+    }, 700)
+  }, [])
   const [levelUp, setLevelUp] = useState<StageId | null>(null)
   const [wallet, setWallet] = useState<MoneyTab | null>(null)
   const [confirmNew, setConfirmNew] = useState(false)
   const [musicOn, setMusicOn] = useState(() => localStorage.getItem(MUSIC_KEY) !== 'off')
   useEffect(() => {
     localStorage.setItem(MUSIC_KEY, musicOn ? 'on' : 'off')
+    setSfx(musicOn)
     if (!musicOn) {
       music.stop()
       return
@@ -113,6 +157,8 @@ export default function App() {
   const minuteRef = useRef(minute)
   minuteRef.current = minute
   const prevStage = useRef<StageId | null>(null)
+  const prevStores = useRef(0)
+  const prevStars = useRef<number | null>(null)
   const leaveKey = useRef(1)
 
   useEffect(() => {
@@ -142,8 +188,18 @@ export default function App() {
     if (prevStage.current && stageRank(game.stage) > stageRank(prevStage.current)) {
       setLevelUp(game.stage)
       setWin(null)
+      play('fanfare')
+      setBurst((b) => b + 1)
     }
     prevStage.current = game.stage
+    // новая точка сети (кроме первого перехода, у него своё окно) и новая звезда — праздник и звук
+    if (prevStores.current && game.stores.length > prevStores.current && game.stage === 'chain' && game.stores.length > 2) {
+      play('fanfare')
+      setBurst((b) => b + 1)
+    }
+    prevStores.current = game.stores.length
+    if (prevStars.current !== null && game.campaign.stars > prevStars.current) play('star')
+    prevStars.current = game.campaign.stars
   }, [loaded, game.stage, rev])
 
   // Новичку обучение включается само; кто прошёл или пропустил — больше не видит
@@ -195,9 +251,15 @@ export default function App() {
     const op = g.ops[g.ops.length - 1]
     if (sid !== storeRef.current) return
     const item: Leaving = { key: leaveKey.current++, customer: c, happy: op.type === 'sale', amount: op.amount, missed: (op.missed ?? []).map((m) => m.productId) }
+    if (source === 'player') {
+      if (op.type === 'sale') {
+        play('coin')
+        flyCoin()
+      } else play('sad')
+    }
     setLeaving((l) => [...l.slice(-5), item])
     setTimeout(() => setLeaving((l) => l.filter((x) => x.key !== item.key)), 1700)
-  }, [])
+  }, [flyCoin])
   const gameRef = useRef(game)
   /** когда покупатель появился на улице (настоящее время), чтобы дать ему дойти */
   const arrivedAt = useRef<Record<string, number>>({})
@@ -218,12 +280,32 @@ export default function App() {
   const tutFreeze = !!tutStep?.freeze && loaded && waitingCount(game, store.id, minute) > 0
   // событие с выбором и «глава пройдена» показываются, когда не открыто другое окно
   const pendingEv = game.campaign.events.find((e) => e.uid !== laterUid) ?? null
-  const calm = !win && !summary && !levelUp && !welcome && !wallet && !tutStep
+  // вызов и испытание дня: итог, когда дошли до нужного дня
+  const modeOver = loaded && ((CHALLENGE && game.day >= CHALLENGE.day) || (DAILY && game.day > DAILY_DAYS))
+  const modeDone =
+    modeOver && !summary && !modeSeen
+      ? CHALLENGE
+        ? networkValue(game) >= CHALLENGE.value
+          ? { title: `Вы обогнали «${CHALLENGE.name}»!`, text: `К ${CHALLENGE.day}-му дню у вас ${rub(networkValue(game))}, у друга было ${rub(CHALLENGE.value)}.` }
+          : { title: `«${CHALLENGE.name}» пока впереди`, text: `К ${CHALLENGE.day}-му дню у вас ${rub(networkValue(game))}, у друга было ${rub(CHALLENGE.value)}. Тот же город — попробуйте другой путь.` }
+        : { title: 'Испытание дня пройдено', text: `7 дней позади. Стоимость вашей сети — ${rub(networkValue(game))}. Завтра будет новый старт.` }
+      : null
+  useEffect(() => {
+    if (!modeOver) return
+    if (DAILY) {
+      saveDailyBest(DAILY, Math.round(networkValue(gameRef.current)))
+      setRunning(false)
+    }
+  }, [modeOver])
+  useEffect(() => {
+    if (loaded && BAD_LINK) toast('bad', 'Ссылка-вызов повреждена — открыта ваша игра')
+  }, [loaded])
+  const calm = !win && !summary && !levelUp && !welcome && !wallet && !tutStep && !modeDone && !share
   const showEvent = calm && !!pendingEv
   const chapterDone = game.campaign.justFinished[0] ?? null
   const showChapter = calm && !showEvent && chapterDone !== null
   // любое окно, включая копилку, ставит день на паузу: деньги считают спокойно, касса не меняется под руками
-  const paused = !running || win !== null || wallet !== null || summary !== null || levelUp !== null || !!tutStep?.pause || tutFreeze || welcome || showEvent || showChapter
+  const paused = !running || win !== null || wallet !== null || summary !== null || levelUp !== null || !!tutStep?.pause || tutFreeze || welcome || showEvent || showChapter || !!modeDone || share || !!(DAILY && game.day > DAILY_DAYS)
   useEffect(() => {
     if (paused || !loaded) return
     const id = setInterval(() => {
@@ -295,6 +377,22 @@ export default function App() {
     coach = { text: `В «${store.name}» нет робота-закупщика: стартовый завоз кончится за пару дней. В «Роботах» выберите «Вся сеть», и правило будет пополнять все точки.`, target: 'auto' }
   else if (game.rules.length === 0 && game.day >= 2) coach = { text: 'Совет: в «Роботах» настройте автозаказ, чтобы полки не пустели.', target: 'auto' }
 
+  // застрял на два дня: причина и два выхода; карточку можно закрыть до завтра
+  const stuck = !coach && calm && game.day !== stuckHidden ? stuckAdvice(game) : null
+  const stuckExit = (id: StuckAdvice['exits'][number]['id']) => {
+    setStuckHidden(game.day)
+    if (id === 'prices100') act((g) => {
+      for (const st of g.stores) setStorePriceLevel(g, st.id, 1)
+      return { ok: true, message: 'Цены во всех точках — 100% от рекомендованных, с завтра покупателей станет больше' }
+    })
+    else if (id === 'robots') {
+      if (game.rules.some((r) => r.enabled)) act((g) => robotsExtraDay(g))
+      else setWin('auto')
+    } else if (id === 'stock') setWin('stock')
+    else if (id === 'loan') setWallet('loan')
+    else setWin('growth')
+  }
+
   const ticker = game.ops.filter((o) => o.storeId === store.id || o.storeId === null).slice(-4).reverse()
   const storeName = (id: string | null) => (id ? (game.stores.find((s) => s.id === id)?.name ?? id) : 'компания')
   const winDef = DOCK.find((d) => d.id === win)
@@ -343,7 +441,7 @@ export default function App() {
         </div>
 
         <div className="hud-money">
-          <div data-tut="cash" className={`hud-card money ${game.cash < 0 ? 'neg' : ''}`} title={`Касса бизнеса. Свободно ${rub(availableCash(game))}${res ? `, ${rub(res)} ждут оплаты поставок` : ''}`}>
+          <div data-tut="cash" className={`hud-card money ${game.cash < 0 ? 'neg' : ''} ${bump ? 'bump' : ''}`} title={`Касса бизнеса. Свободно ${rub(availableCash(game))}${res ? `, ${rub(res)} ждут оплаты поставок` : ''}`}>
             <UiIcon name="coin" size={30} />
             <span>
               <span className="money-big">{rub(game.cash)}</span>
@@ -381,6 +479,13 @@ export default function App() {
       )}
 
       {/* ───── мир ───── */}
+      {CHALLENGE && <ChallengeBar game={game} ch={CHALLENGE} />}
+      {DAILY && <DailyBar game={game} date={DAILY} />}
+      {!CHALLENGE && !DAILY && MODS.some((m) => game.mods?.[m.id]) && (
+        <div className="mode-bar" role="status">
+          <b>Условие прохождения:</b> {MODS.filter((m) => game.mods?.[m.id]).map((m) => `${m.title.toLowerCase()} — ${m.text}`).join('; ')}
+        </div>
+      )}
       <main className="world-box">
         <World
           game={game}
@@ -392,7 +497,10 @@ export default function App() {
           hint={coach?.target === 'truck' ? 'truck' : coach?.target === 'customer' ? 'customer' : null}
           speed={speed}
           onServe={(c) => serve(store.id, c, 'player')}
-          onAccept={(d: Delivery) => act((g) => acceptDelivery(g, d.id, 'player'))}
+          onAccept={(d: Delivery) => {
+            const r = act((g) => acceptDelivery(g, d.id, 'player'))
+            if (r?.ok) play('truck')
+          }}
         />
         {coach && calm && !showEvent && (
           <div className={`coach ${coach.tone === 'bad' ? 'bad' : ''}`} role="status">
@@ -402,7 +510,27 @@ export default function App() {
             {coach.text}
           </div>
         )}
-        {!running && !coach && <div className="paused-badge">пауза · нажмите ▶</div>}
+        {stuck && !showEvent && (
+          <div className="coach stuck" role="status">
+            <span className="coach-face" aria-hidden>
+              ?
+            </span>
+            <div>
+              {stuck.reason}
+              <div className="stuck-exits">
+                {stuck.exits.map((e) => (
+                  <button key={e.id} className="gbtn small green" onClick={() => stuckExit(e.id)}>
+                    {e.label}
+                  </button>
+                ))}
+                <button className="linkish" onClick={() => setStuckHidden(game.day)}>
+                  не сейчас
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {!running && !coach && !stuck && <div className="paused-badge">пауза · нажмите ▶</div>}
         {!tutStep && <GoalPill game={game} onOpen={() => setWin('growth')} />}
         {laterUid !== null && game.campaign.events.some((e) => e.uid === laterUid) && calm && (
           <button className="event-pill" onClick={() => setLaterUid(null)} title="Вернуться к событию">
@@ -465,10 +593,10 @@ export default function App() {
           className={`dock-btn small${musicOn ? '' : ' off'}`}
           aria-pressed={musicOn}
           onClick={() => setMusicOn(!musicOn)}
-          title={musicOn ? 'Выключить музыку' : 'Включить спокойную музыку'}
+          title={musicOn ? 'Выключить музыку и звуки' : 'Включить музыку и звуки'}
         >
           <UiIcon name={musicOn ? 'music' : 'mute'} size={26} />
-          <span>Музыка</span>
+          <span>Звук</span>
         </button>
         <button className="dock-btn small" data-tut="help" onClick={() => { if (Date.now() - dockLock.current < 600) return; setWin(null); setTut(0) }} title="Показать обучение ещё раз">
           <UiIcon name="help" size={26} />
@@ -510,18 +638,35 @@ export default function App() {
           {win === 'report' && <ReportTab game={game} rev={rev} />}
           {win === 'auto' && <AutomationTab key={store.id} game={game} storeId={store.id} />}
           {win === 'adapt' && <AdaptationTab game={game} storeId={store.id} />}
-          {win === 'growth' && <GrowthTab game={game} onStoreOpened={(id) => { setStoreId(id); setWin(null) }} />}
+          {win === 'growth' && <GrowthTab game={game} onStoreOpened={(id) => { setStoreId(id); setWin(null) }} onShare={() => { setWin(null); setShare(true) }} />}
           {win === 'sim' && <SimTab game={game} onDone={() => setWin('report')} />}
         </Modal>
       )}
 
-      {summary && <DaySummaryModal s={summary} onNext={() => { setSummary(null); setRunning(true) }} onClose={() => setSummary(null)} onReport={() => { setSummary(null); setWin('report') }} onMoney={(t) => { setSummary(null); setWallet(t) }} hasPocket={game.ownerWallet > 0} />}
+      {summary && <DaySummaryModal verdict={dayVerdict(game, summary.day)} s={summary} onNext={() => { setSummary(null); setRunning(true) }} onClose={() => setSummary(null)} onReport={() => { setSummary(null); setWin('report') }} onMoney={(t) => { setSummary(null); setWallet(t) }} hasPocket={game.ownerWallet > 0} />}
+      {share && <ShareModal game={game} onClose={() => setShare(false)} />}
+      {modeDone && !share && (
+        <ModeResult
+          game={game}
+          title={modeDone.title}
+          text={modeDone.text}
+          onShare={() => setShare(true)}
+          onContinue={CHALLENGE ? () => setModeSeen(true) : undefined}
+          onAgain={() => {
+            setModeSeen(false)
+            void newGame(game.seed, game.mods)
+            setRunning(false)
+          }}
+        />
+      )}
+      <FlyCoins coins={coins} />
+      <Confetti burst={burst} />
       {levelUp && <LevelUpModal stage={levelUp} onClose={() => setLevelUp(null)} />}
       {welcome && !tutStep && <WelcomeModal game={game} onClose={() => setWelcome(false)} onGoals={() => { setWelcome(false); setWin('growth') }} />}
       {showEvent && pendingEv && <EventModal key={pendingEv.uid} game={game} ev={pendingEv} onLater={() => setLaterUid(pendingEv.uid)} />}
       {showChapter && chapterDone !== null && <ChapterModal game={game} n={chapterDone} onClose={() => act((g) => ackChapters(g), { quiet: true })} />}
 
-      {tutStep && !summary && !levelUp && (win === null || tutStep.inWin) && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} musicOn={musicOn} onMusic={() => setMusicOn(!musicOn)} stage={game.stage} />}
+      {tutStep && !summary && !levelUp && (win === null || tutStep.inWin) && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} musicOn={musicOn} onMusic={() => setMusicOn(!musicOn)} stage={game.stage} storeId={store.id} />}
 
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
@@ -676,7 +821,7 @@ function MoneyPopover({ game, tab, onTab, onClose }: { game: GameState; tab: Mon
   )
 }
 
-function DaySummaryModal({ s, onNext, onClose, onReport, onMoney, hasPocket }: { s: DaySummary; onNext: () => void; onClose: () => void; onReport: () => void; onMoney: (t: MoneyTab) => void; hasPocket: boolean }) {
+function DaySummaryModal({ s, verdict, onNext, onClose, onReport, onMoney, hasPocket }: { s: DaySummary; verdict: ReturnType<typeof dayVerdict>; onNext: () => void; onClose: () => void; onReport: () => void; onMoney: (t: MoneyTab) => void; hasPocket: boolean }) {
   // Escape закрывает итоги, но не запускает новый день: игра остаётся на паузе
   const ref = useDialog<HTMLDivElement>(onClose)
   return (
@@ -719,13 +864,18 @@ function DaySummaryModal({ s, onNext, onClose, onReport, onMoney, hasPocket }: {
               <b className={s.missedCustomers ? 'neg' : ''}>{s.missedCustomers}</b>
             </div>
           </div>
+          {verdict && (
+            <p className="sum-verdict">
+              <b>{verdict.helped}</b> {verdict.hurt} <b>{verdict.tomorrow}</b>
+            </p>
+          )}
           {s.missedUnits.length > 0 && (
             <p className="sum-line warn">Не хватило: {s.missedUnits.map((m) => `${m.name} ${m.qty} шт.`).join(', ')}. Закажите больше или настройте автозаказ.</p>
           )}
           {s.autoOrders > 0 && <p className="sum-line">Роботы заказали {s.autoUnits} шт. — привезут утром.</p>}
           {s.forecastMoves.length > 0 && (
             <p className="sum-line">
-              Прогноз спроса уточнился: {s.forecastMoves.map((m) => `${m.name} ${m.before.toFixed(1)} → ${m.after.toFixed(1)}`).join(', ')}.
+              Прогноз спроса уточнился: {s.forecastMoves.map((m) => `${m.name} ${num(m.before)} → ${num(m.after)}`).join(', ')}.
             </p>
           )}
           {s.warnings.map((w) => (

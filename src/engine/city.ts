@@ -26,7 +26,14 @@ export const SUPPLIERS: Record<SupplierId, { title: string; text: string }> = {
 }
 
 export function maxStores(state: GameState): number {
-  return state.campaign.chapter >= CITY_CHAPTER ? CITY_STORES : DISTRICT_STORES
+  const acquired = state.stores.filter((s) => s.acquired).length
+  return (state.campaign.chapter >= CITY_CHAPTER ? CITY_STORES : DISTRICT_STORES) + acquired + (extraDistrictSlot(state) ? 1 : 0)
+}
+
+/** Все точки в одном районе, а глава просит второй: ещё одно место, но только в новом районе — иначе тупик */
+export function extraDistrictSlot(state: GameState): boolean {
+  if (state.campaign.chapter !== 3 || state.stores.length < 2) return false
+  return new Set(state.stores.map((s) => s.district ?? 'yard')).size < 2
 }
 
 /** Цена открытия следующей точки: первые четыре — как в версии 1, дальше — городские участки */
@@ -60,12 +67,14 @@ export function deliveryFeeFor(state: GameState, _store: StoreState, base: numbe
 export function setSupplier(state: GameState, id: SupplierId): ActionResult {
   if (state.campaign.chapter < CITY_CHAPTER) return { ok: false, error: 'Выбор поставщика откроется в главе 5' }
   if (state.campaign.supplier === id) return { ok: true, message: 'Уже работаете с ним' }
+  if (state.mods?.oneSupplier && id !== 'base') return { ok: false, error: 'В этом прохождении один поставщик' }
   state.campaign.supplier = id
   if (id === 'bulk') grant(state, 'bulk')
   return { ok: true, message: `${SUPPLIERS[id].title}: новые заказы — по его условиям${id === 'bulk' && !state.campaign.dc ? '. Поставки идут на день дольше — добавьте роботам запас на день («Развитие» → «Закупка сети»)' : ''}` }
 }
 
 export function buildDC(state: GameState): ActionResult {
+  if (state.mods?.oneSupplier) return { ok: false, error: 'В этом прохождении один поставщик: своего склада нет' }
   if (state.campaign.chapter < CITY_CHAPTER) return { ok: false, error: 'Распределительный центр откроется в главе 5' }
   if (state.campaign.dc) return { ok: false, error: 'РЦ уже работает' }
   if (availableCash(state) < DC_COST) return { ok: false, error: `Не хватает денег: нужно ${fmt(DC_COST)} ₽, свободно ${fmt(Math.max(0, availableCash(state)))} ₽` }
@@ -101,7 +110,8 @@ export function dcSavingsEstimate(state: GameState): { savings: number; fees: nu
 export function cityTasks(state: GameState, quick = false): Task[] {
   const c = state.campaign
   const n = state.stores.length
-  const cheaper = c.supplier === 'bulk' || !!c.dc
+  // с условием «один поставщик» дешевле закупать нельзя — пункт засчитан сразу
+  const cheaper = c.supplier === 'bulk' || !!c.dc || !!state.mods?.oneSupplier
   const week = quick && n < CITY_STORES ? 0 : state.day > 1 ? weekResult(state) : 0
   return [
     { label: 'Точек в городе', ok: n >= CITY_STORES, current: n, target: CITY_STORES },

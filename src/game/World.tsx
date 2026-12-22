@@ -4,6 +4,8 @@ import { PRODUCT_BY_ID } from '../engine/catalog'
 import { availableProducts, capacity, fmt } from '../engine/engine'
 import type { Customer, Delivery, GameState, StoreState } from '../engine/types'
 import { ProductGlyph } from './icons'
+import { regularInQueue } from '../engine/street'
+import { hrand } from '../engine/campaign'
 
 export const DAY_START = 8 * 60
 export const DAY_END = 22 * 60
@@ -96,6 +98,7 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
   // Широкий и низкий экран (ноутбук 1366×768): не срезаем верх с вывеской, а показываем больше улицы по бокам
   const wideW = 560 * aspect
   const viewBox = narrow ? `0 ${top} ${nW} ${nH}` : wideW > 1200 ? `${600 - wideW / 2} 0 ${wideW} 560` : '0 0 1200 560'
+  const weather = weatherOf(game)
   return (
     <svg className="world" ref={svgRef} viewBox={viewBox} preserveAspectRatio={narrow ? 'xMinYMax slice' : 'xMidYMax slice'} role="img" aria-label={`${store.name}, ${Math.floor(minute / 60)}:${String(Math.floor(minute % 60)).padStart(2, '0')}. Ждут ${waiting.length} покупателей`}>
       <defs>
@@ -112,11 +115,21 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
       {/* небо и солнце */}
       <rect x="-2000" y={top} width="5200" height={380 - top} fill="url(#sky)" />
       {t < 0.93 ? <circle cx={sunX} cy={sunY} r="34" fill="#ffd54a" opacity="0.95" /> : <circle cx={1040} cy={90} r="26" fill="#f2e3a0" />}
-      <g className="clouds">
+      <g className="clouds" opacity={weather === 'heat' ? 0 : 1}>
         <Cloud x={160} y={80} s={1} />
         <Cloud x={620} y={50} s={0.8} />
         <Cloud x={980} y={120} s={1.15} />
       </g>
+
+      {/* погода: в дождливый день тучи и капли (только вид), в жару — без облаков */}
+      {weather === 'rain' && (
+        <g className="rain" pointerEvents="none">
+          <rect x="-2000" y={top} width="5200" height={380 - top} fill="#5b6b80" opacity="0.35" />
+          {Array.from({ length: 40 }, (_, i) => (
+            <line key={i} x1={(i * 97) % 1300} y1={(i * 53) % 300 + top} x2={(i * 97) % 1300 - 8} y2={(i * 53) % 300 + top + 18} stroke="#cfe3f5" strokeWidth="2" opacity="0.7" />
+          ))}
+        </g>
+      )}
 
       {/* город на фоне */}
       <g fill={mix('#9fb7c9', '#4b4f73', Math.min(1, t * 1.1))} opacity="0.75">
@@ -168,6 +181,8 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
 
       {/* украшения из коллекции: открываются достижениями, на игру не влияют */}
       <Decor got={game.campaign.achievements} x={bx} w={bw} shop={isShop} lampsOn={lampsOn} />
+      {/* следы решений игрока: ящик у входа, столик в день толпы, холодильник Саныча */}
+      <StreetProps game={game} storeId={store.id} x={bx} />
 
       {/* грузовик */}
       {arrived.length > 0 && (
@@ -197,6 +212,7 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
         const x = counterX + i * (narrow ? 42 : 58)
         // каждый новый покупатель идёт пешком от правого края улицы до своего места в очереди
         const walk = WALK_MS / 1000 / speed
+        const reg = regularInQueue(game, c.id)
         return (
           <g
             key={c.id}
@@ -212,7 +228,15 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
               className="walk-in"
               style={{ '--from': `${(narrow ? nW : 1200) + 60 - x}px`, '--walk': `${walk}s`, '--steps': Math.max(2, Math.round(walk / 0.3)) } as React.CSSProperties}
             >
-              <Person x={0} y={452} look={c.look} />
+              <Person x={0} y={452} look={c.look} outfit={reg?.look} />
+              {reg && (
+                <g pointerEvents="none">
+                  <rect x={-reg.name.length * 4 - 8} y={i === 0 ? 236 : 316} width={reg.name.length * 8 + 16} height="22" rx="11" fill="#fff4dc" stroke="#3b2a1a" strokeWidth="2" />
+                  <text x="0" y={i === 0 ? 252 : 332} textAnchor="middle" className="w-tag">
+                    {reg.name}
+                  </text>
+                </g>
+              )}
               {i === 0 && <Basket items={c.items} />}
             </g>
           </g>
@@ -642,10 +666,10 @@ function Basket({ items }: { items: Customer['items'] }) {
   )
 }
 
-function Person({ x, y, look, scale = 1, bag, sad, apron }: { x: number; y: number; look: number; scale?: number; bag?: boolean; sad?: boolean; apron?: boolean }) {
+function Person({ x, y, look, scale = 1, bag, sad, apron, outfit }: { x: number; y: number; look: number; scale?: number; bag?: boolean; sad?: boolean; apron?: boolean; outfit?: { coat: string; hair: string; hat?: boolean } }) {
   const skin = SKIN[look % SKIN.length]
-  const shirt = apron ? '#fff4dc' : SHIRT[look % SHIRT.length]
-  const hair = HAIR[(look * 3) % HAIR.length]
+  const shirt = apron ? '#fff4dc' : (outfit?.coat ?? SHIRT[look % SHIRT.length])
+  const hair = outfit?.hair ?? HAIR[(look * 3) % HAIR.length]
   const pants = PANTS[look % PANTS.length]
   return (
     <g transform={`translate(${x} ${y}) scale(${scale})`} stroke="#3b2a1a" strokeWidth="2.3" strokeLinejoin="round" strokeLinecap="round">
@@ -663,6 +687,7 @@ function Person({ x, y, look, scale = 1, bag, sad, apron }: { x: number; y: numb
       <circle cx="-6" cy="-95" r="2" fill="#3b2a1a" stroke="none" />
       <circle cx="6" cy="-95" r="2" fill="#3b2a1a" stroke="none" />
       <path d={sad ? 'M-6 -85 q6 -5 12 0' : 'M-6 -88 q6 6 12 0'} fill="none" strokeWidth="2" />
+      {outfit?.hat && <path d="M-20 -104 q20 -26 40 0 z" fill="#c8643a" />}
     </g>
   )
 }
@@ -678,4 +703,62 @@ function useNarrow(): boolean {
     return () => m.removeEventListener('change', on)
   }, [])
   return narrow
+}
+
+/** Что игрок поставил на улице своими решениями: видно сразу после выбора */
+function StreetProps({ game, storeId, x }: { game: GameState; storeId: string; x: number }) {
+  const c = game.campaign
+  const feature = c.feature && c.feature.storeId === storeId && c.feature.to >= game.day ? c.feature.productId : null
+  const rush = c.rush && c.rush.storeId === storeId && c.rush.day >= game.day ? c.rush : null
+  const fridge = c.regulars.sanych?.yes && storeId === game.stores[0].id
+  return (
+    <g stroke="#3b2a1a" strokeWidth="2.5" strokeLinejoin="round" pointerEvents="none">
+      {fridge && (
+        <g transform={`translate(${x - 168} 384)`}>
+          <g className="prop-pop">
+            <rect x="-18" y="-62" width="36" height="62" rx="4" fill="#dfe9f2" />
+            <rect x="-13" y="-56" width="26" height="40" rx="2" fill="#8fd3ff" />
+            {[-8, 0, 8].map((dx) => (
+              <rect key={dx} x={dx - 2.5} y="-50" width="5" height="12" rx="1.5" fill="#5b9bd5" strokeWidth="1.2" />
+            ))}
+            <rect x="-13" y="-10" width="26" height="5" rx="2" fill="#3d6fb4" strokeWidth="1.2" />
+          </g>
+        </g>
+      )}
+      {feature && (
+        <g key={feature} transform={`translate(${x - 112} 384)`}>
+          <g className="prop-pop">
+            <rect x="-22" y="-24" width="44" height="24" rx="3" fill="#c8964a" />
+            <path d="M-22 -12 h44" strokeWidth="1.5" />
+            <g transform="translate(-14 -50) scale(1.2)">
+              <ProductGlyph id={feature} />
+            </g>
+            <rect x="-18" y="-66" width="36" height="13" rx="4" fill="#fff4dc" strokeWidth="1.5" />
+            <text x="0" y="-56" textAnchor="middle" stroke="none" fill="#3b2a1a" style={{ fontSize: 9, fontWeight: 800 }}>
+              ХИТ
+            </text>
+          </g>
+        </g>
+      )}
+      {rush && (
+        <g transform={`translate(${x - 230} 384)`}>
+          <g className="prop-pop">
+            <rect x="-34" y="-30" width="68" height="8" rx="3" fill="#e2553e" />
+            <path d="M-28 -22 v22 M28 -22 v22" />
+            {['water', 'chips'].map((id, i) => (
+              <g key={id} transform={`translate(${i * 26 - 24} -54) scale(0.95)`}>
+                <ProductGlyph id={id} />
+              </g>
+            ))}
+          </g>
+        </g>
+      )}
+    </g>
+  )
+}
+
+/** Погода дня — только вид: жара, когда идёт событие «жара», иначе иногда дождь (по зерну и дню) */
+function weatherOf(game: GameState): 'sun' | 'rain' | 'heat' {
+  if (game.campaign.effects.some((e) => e.label.startsWith('Жара') && e.from <= game.day && e.to >= game.day)) return 'heat'
+  return hrand(game.seed, game.day, 90) < 0.15 ? 'rain' : 'sun'
 }

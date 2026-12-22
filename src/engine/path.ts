@@ -11,7 +11,7 @@ import { q } from './rival'
 import type { ActionResult, GameState, PathId, ProductId, StoreState } from './types'
 
 export const PATH_CHAPTER = 6
-export const PATH_PROFIT = 650000
+export const PATH_PROFIT = 600_000
 
 export const PATHS: Record<PathId, { title: string; text: string; how: string }> = {
   brand: {
@@ -22,7 +22,7 @@ export const PATHS: Record<PathId, { title: string; text: string; how: string }>
   delivery: {
     title: 'Доставка на дом',
     text: 'Заказы из приложения: подключённая точка получает +25% покупателей, в жилом квартале и у бизнес-центра +45%. Курьеры стоят 1 500 ₽ в день на точку. Пустые полки роняют рейтинг, а с ним и заказы.',
-    how: 'Подключить 5 точек и держать рейтинг от 4,6',
+    how: 'Подключить 5 точек и держать рейтинг от 4,5',
   },
   premium: {
     title: 'Премиум',
@@ -153,8 +153,8 @@ export function pathEvening(state: GameState): void {
   }
   const share = served + missed ? missed / (served + missed) : 0
   const before = c.rating
-  c.rating = Math.round(Math.max(3, Math.min(5, c.rating + (share < 0.03 ? 0.05 : share < 0.08 ? 0 : -0.15))) * 100) / 100
-  if (before >= 4.6 && c.rating < 4.6) pushMessage(state, 'warn', `Рейтинг доставки упал до ${c.rating.toFixed(1).replace('.', ',')}: клиенты не получили часть заказов. Держите полки полными: добавьте роботам запас на день в окне «Развитие».`)
+  c.rating = Math.round(Math.max(3, Math.min(5, c.rating + (share < 0.08 ? 0.05 : share < 0.12 ? 0 : -0.1))) * 100) / 100
+  if (before >= 4.5 && c.rating < 4.5) pushMessage(state, 'warn', `Рейтинг доставки упал до ${c.rating.toFixed(1).replace('.', ',')}: клиенты не получили часть заказов. Держите полки полными: добавьте роботам запас на день в окне «Развитие».`)
   for (const id of c.pathStores) expense(state, id, 'service', COURIER_DAILY, 'Курьеры доставки на дом')
 }
 
@@ -176,7 +176,7 @@ export function pathTasks(state: GameState, quick = false): Task[] {
   else if (c.path === 'delivery')
     own = [
       { label: 'Точек с доставкой', ok: c.pathStores.length >= 5, current: c.pathStores.length, target: 5 },
-      { label: 'Рейтинг доставки ×10', ok: c.rating >= 4.6, current: Math.round(c.rating * 10), target: 46 },
+      { label: 'Рейтинг доставки ×10', ok: c.rating >= 4.5, current: Math.round(c.rating * 10), target: 45 },
     ]
   else if (c.path === 'premium') {
     const idx = Math.round(premiumIndex(state) * 100)

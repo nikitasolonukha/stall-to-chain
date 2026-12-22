@@ -1,7 +1,18 @@
 import { expect, test, type Page } from '@playwright/test'
 
 // В основных сценариях обучение уже пройдено; само обучение проверяет отдельный тест
-const skipTutorial = (page: Page) => page.addInitScript(() => localStorage.setItem('stall-to-chain:tutorial', 'done'))
+// Решение дня, которое игра показывает сама, закрываются по ходу сценария вариантом
+// по умолчанию — «отказаться»: экономика сценария от них не меняется
+const autoDismiss = async (page: Page) => {
+  await page.addLocatorHandler(page.locator('.event-win'), async () => {
+    await page.waitForTimeout(450)
+    await page.locator('.event-win .event-choice').last().click()
+  })
+}
+const skipTutorial = async (page: Page) => {
+  await page.addInitScript(() => localStorage.setItem('stall-to-chain:tutorial', 'done'))
+  await autoDismiss(page)
+}
 
 // Сценарий из задания «Как проверить», пройденный в настоящем браузере.
 // Заодно снимает скриншоты в docs/screenshots.
@@ -20,7 +31,11 @@ const closeWin = (page: Page) => page.getByRole('button', { name: 'Закрыт�
 const dismissModals = async (page: Page) => {
   for (let i = 0; i < 10; i++) {
     if (await page.locator('.welcome-win').isVisible()) await page.locator('.welcome-win .gbtn.green').click()
-    else if (await page.locator('.event-win').isVisible()) await page.locator('.event-win .event-choice').last().click()
+    else if (await page.locator('.event-win').isVisible()) {
+      // окно мог уже закрыть общий обработчик — тогда кликать нечего
+      await page.waitForTimeout(450)
+      await page.locator('.event-win .event-choice').last().click({ timeout: 2000 }).catch(() => {})
+    }
     else if (await page.locator('.chapter-win').isVisible()) await page.locator('.chapter-win .gbtn.green').click()
     else return
   }
@@ -232,21 +247,15 @@ test('основной сценарий: поставка, продажа, пр�
   expect(g.adaptation.resets).toBe(1)
 })
 
-test('обучение для новичка', async ({ page }) => {
+test('обучение для новичка: 4 шага до первой продажи, потом первое решение', async ({ page }) => {
   await page.goto('./')
+  const t0 = Date.now()
   const bubble = page.locator('.tut-bubble')
   await expect(bubble).toContainText('Это ваш ларёк')
-  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Дальше ▶' }).click()
-  await expect(bubble).toContainText('Откройте склад')
+  await expect(bubble).toContainText('1 из 4')
   await shot(page, '00-tutorial')
-  await page.locator('[data-win="stock"]').click()
-  await expect(bubble).toContainText('Карточка товара')
-  await page.getByRole('button', { name: 'Дальше ▶' }).click()
-  await page.locator('[data-tut="fill"]').click()
-  await expect(bubble).toContainText('Заказать')
-  await page.locator('[data-tut="order"]').click()
-  await expect(bubble).toContainText('Закройте окно')
-  await closeWin(page)
+  // товар заказывается одной кнопкой прямо в подсказке
+  await bubble.getByRole('button', { name: 'Заказать товар' }).click()
   await expect(bubble).toContainText('Приехал поставщик')
   await truckParked(page)
   const b = (await page.locator('.truck').boundingBox())!
@@ -256,19 +265,28 @@ test('обучение для новичка', async ({ page }) => {
   await expect(bubble).toContainText('Первый покупатель')
   // покупатель подошёл, и время замерло: он ждёт, пока игрок на него нажмёт
   await expect(page.locator('.customer').first()).toBeVisible()
-  await expect(bubble).toContainText('Время остановилось')
   const clock = await page.locator('.clock-time').textContent()
-  await page.waitForTimeout(3000)
+  await page.waitForTimeout(1500)
   await expect(page.locator('.clock-time')).toHaveText(clock!)
-  await expect(page.locator('.customer').first()).toBeVisible()
   const c = (await page.locator('.customer').first().boundingBox())!
   await page.mouse.click(c.x + c.width / 2, c.y + c.height * 0.6)
-  await expect(bubble).toContainText('Лента событий')
-  await page.getByRole('button', { name: 'Пропустить обучение' }).click()
+  await expect(bubble).toHaveCount(0)
+  // первая продажа: деньги в журнале, на улице появились цветы
+  const g = await game(page)
+  expect(g.ops.some((o) => o.type === 'sale' && o.source === 'player')).toBe(true)
+  expect(g.campaign.achievements.first_sale).toBe(1)
+  // без ожидания анимаций нажатий игрока: первая продажа укладывается в 15 секунд
+  expect(Date.now() - t0).toBeLessThan(15000)
+  // сразу после обучения — первое решение: что выставить у входа
+  await expect(page.locator('.event-win')).toContainText('Что выставить у входа')
+  await page.waitForTimeout(500)
+  await page.locator('.event-win .event-choice').first().click()
+  await expect(page.locator('.event-win')).toHaveCount(0)
+  expect((await game(page)).campaign.feature).not.toBeNull()
   await expect(bubble).toHaveCount(0)
   expect(await page.evaluate(() => localStorage.getItem('stall-to-chain:tutorial'))).toBe('done')
   expect(await page.evaluate(() => localStorage.getItem('stall-to-chain:music'))).toBe('on')
-  await page.getByRole('button', { name: 'Музыка' }).click()
+  await page.getByRole('button', { name: 'Звук' }).click()
   expect(await page.evaluate(() => localStorage.getItem('stall-to-chain:music'))).toBe('off')
   await page.reload()
   await expect(page.locator('.level-name')).toHaveText('Ларёк')

@@ -1,22 +1,22 @@
 // Ошибки, найденные независимым ревью ветки game-v2: на каждую — проверка, что она не вернётся
 import { describe, expect, it } from 'vitest'
 import { campaignMorning, recentSummary, resolveEvent } from './campaign'
-import { buildDC, robotsExtraDay } from './city'
-import { acceptDelivery, addRule, createGame, endDay, openStore, placeOrder, storeSites, takeLoan, upgradeToShop } from './engine'
+import { buildDC, maxStores, robotsExtraDay } from './city'
+import { acceptDelivery, addRule, availableCash, createGame, openStoreChecks, weekdayIndex, endDay, openStore, placeOrder, storeSites, takeLoan, upgradeToShop } from './engine'
 import { makeIncident } from './incidents'
 import { migrateSave } from './migrate'
-import { buyLoyalty, buyoutRival, startRival } from './rival'
+import { buyLoyalty, buyoutCost, buyoutRival, RIVAL_OWNER, rivalNextMove, setStorePriceLevel, startRival } from './rival'
 import { reconcile } from './reports'
 import type { GameEvent, GameState } from './types'
 
 const ROBOT = { enabled: true, productId: '*', trigger: { kind: 'cover_below' as const, days: 1.5 }, action: { kind: 'cover' as const, days: 2.5 } }
 
-function net(seed = 21): GameState {
+function net(seed = 21, n = 4): GameState {
   const g = createGame(seed)
   const d = placeOrder(g, 's1', ['water', 'bread', 'milk', 'chips', 'gum'].map((productId) => ({ productId, qty: 25 })), { source: 'player' })
   acceptDelivery(g, d.deliveryId!, 'player')
   addRule(g, { name: 'Под прогноз', storeId: 's1', ...ROBOT })
-  for (let i = 0; i < 120 && g.stores.length < 4; i++) {
+  for (let i = 0; i < 120 && g.stores.length < n; i++) {
     for (const ev of [...g.campaign.events]) resolveEvent(g, ev.uid, ev.fallback, true)
     endDay(g)
     if (g.stage === 'stall') upgradeToShop(g)
@@ -145,6 +145,56 @@ describe('ревью: двойные нажатия и пределы', () => {
     const cash = g.cash
     for (let i = 0; i < 100; i++) expect(resolveEvent(g, ev.uid, 'sign').ok).toBe(false)
     expect(g.cash).toBe(cash)
+  })
+})
+
+describe('тупик: выкуп при полном лимите точек', () => {
+  it('выкупленная точка не занимает место под свою — во втором районе открыть можно', () => {
+    const g = net(21, 3)
+    g.campaign.chapter = 4
+    startRival(g)
+    while (g.day < g.campaign.rival!.opens) day(g)
+    g.campaign.chapter = 3
+    expect(g.stores.length).toBe(3)
+    const before = maxStores(g)
+    while (availableCash(g) < buyoutCost(g)) day(g)
+    expect(buyoutRival(g).ok).toBe(true)
+    expect(g.stores.length).toBe(4)
+    expect(maxStores(g)).toBe(before + 1)
+    expect(openStoreChecks(g).find((c) => c.label === 'Точек в сети')!.ok).toBe(true)
+    ok(g)
+  })
+})
+
+describe('характер конкурента', () => {
+  it('накануне хода он предупреждает, и ход совпадает с предсказанием', () => {
+    const g = withRival()
+    setStorePriceLevel(g, g.campaign.rival!.storeId, 0.85) // игрок сбивает цены — он ответит
+    let checked = 0
+    for (let i = 0; i < 28; i++) {
+      const m = rivalNextMove(g)
+      const wd = weekdayIndex(g.day)
+      const before = g.campaign.rival!.priceIdx
+      day(g)
+      if (wd === 6 && m) {
+        expect(g.campaign.rival!.priceIdx).toBe(m.priceIdx)
+        if (m.priceIdx !== before) checked++
+      }
+      if (wd === 5 && m && m.priceIdx !== before) expect(g.messages.some((x) => x.text.includes(RIVAL_OWNER))).toBe(true)
+    }
+    expect(checked).toBeGreaterThan(0)
+  })
+})
+
+describe('касса в минусе', () => {
+  it('отказаться от события можно и с минусом в кассе, платный вариант — нет', () => {
+    const g = createGame(5)
+    const ev = g.campaign.events[0]
+    expect(ev).toBeDefined()
+    g.cash = -500 // как после аренды при пустой кассе
+    const paid = ev.choices.find((ch) => ch.id !== 'skip' && (ch.cost ?? ev.cost ?? 0) > 0)
+    if (paid) expect(resolveEvent(g, ev.uid, paid.id).ok).toBe(false)
+    expect(resolveEvent(g, ev.uid, 'skip').ok).toBe(true)
   })
 })
 
