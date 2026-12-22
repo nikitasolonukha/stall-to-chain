@@ -12,7 +12,7 @@ export function SimTab({ game, onDone }: { game: GameState; onDone: () => void }
     const ops = game.opsMade
     const msgId = game.messages.at(-1)?.id ?? 0
     const cashBefore = game.cash
-    const r = act((g) => simulateDays(g, days), { quiet: true, now: true })
+    const r = act((g) => simulateDays(g, days, { stops: true }), { quiet: true, now: true })
     // предупреждения за прогон: что роботы не смогли заказать, когда касса подошла к нулю
     const warnings = [...new Set(game.messages.filter((m) => m.id > msgId && m.kind !== 'info' && m.kind !== 'good').map((m) => m.text))].slice(-5)
     if (r?.ok) setLast({ days, ops: game.opsMade - ops, cashBefore, cashAfter: game.cash, message: r.message ?? '', warnings })
@@ -21,7 +21,7 @@ export function SimTab({ game, onDone }: { game: GameState; onDone: () => void }
     <div className="tab-body">
       <Advisor id="sim" title="Машина времени">
         Нажмите на карточку — игра проиграет столько дней сразу, без анимации: покупатели придут, аренда спишется, роботы закажут товар, прогноз
-        научится. Удобно, когда роботы настроены и хочется посмотреть, что будет через месяц.
+        научится. Перемотка не решает за вас: она остановится, когда придёт событие с выбором, откроется рост или закончится глава.
       </Advisor>
       <div className="sim-grid">
         {[1, 7, 30, 90, MAX_SIM_DAYS].map((d) => (
@@ -37,7 +37,8 @@ export function SimTab({ game, onDone }: { game: GameState; onDone: () => void }
       )}
       {last && (
         <div className="card">
-          <b>{last.message.includes('остановлена') ? 'Перемотка остановилась' : `Прошло ${last.days} дн.`}</b> Создано {last.ops.toLocaleString('ru-RU')} операций. Касса: {rub(last.cashBefore)} → {rub(last.cashAfter)}.
+          <b>{last.message.includes('остановлена') ? 'Перемотка остановилась.' : `Прошло ${last.days} дн.`}</b>
+          {last.message.includes('остановлена') && <p className="sum-line">{last.message.replace(/^Прошло \d+ из \d+ дн\. — /, '')}</p>} Создано {last.ops.toLocaleString('ru-RU')} операций. Касса: {rub(last.cashBefore)} → {rub(last.cashAfter)}.
           {last.warnings.map((w) => (
             <p key={w} className={`sum-line ${w.includes('минус') ? 'bad' : 'warn'}`}>
               {w}

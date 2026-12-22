@@ -8,5 +8,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     include: ['src/**/*.test.ts'],
+    // долгие прогоны (600 дней сети) на занятой машине не укладываются в 5 с по умолчанию
+    testTimeout: 20000,
   },
 })

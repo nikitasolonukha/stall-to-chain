@@ -13,13 +13,35 @@ const shot = async (page: Page, name: string, fullPage = false) => {
   await hideToasts(page)
   await page.screenshot({ path: `docs/screenshots/${name}.png`, fullPage })
 }
-const openWin = (page: Page, label: string) => page.locator('.dock-btn', { hasText: label }).click()
 const radio = (page: Page, group: string, name: string) => page.getByRole('radiogroup', { name: group }).getByRole('radio', { name, exact: true }).click()
 const closeWin = (page: Page) => page.getByRole('button', { name: 'Закрыть окно' }).click()
+// Окна, которые игра показывает сама: возвращение, событие с выбором, глава пройдена.
+// Событие решаем вариантом по умолчанию (отказ) — так экономика сценария не меняется.
+const dismissModals = async (page: Page) => {
+  for (let i = 0; i < 10; i++) {
+    if (await page.locator('.welcome-win').isVisible()) await page.locator('.welcome-win .gbtn.green').click()
+    else if (await page.locator('.event-win').isVisible()) await page.locator('.event-win .event-choice').last().click()
+    else if (await page.locator('.chapter-win').isVisible()) await page.locator('.chapter-win .gbtn.green').click()
+    else return
+  }
+}
+const openWin = async (page: Page, label: string) => {
+  await dismissModals(page)
+  await page.locator('.dock-btn', { hasText: label }).click()
+}
+// Перемотка останавливается на событиях и росте: докручиваем до нужного дня, решая события по пути
 const rewind = async (page: Page, days: number) => {
-  await openWin(page, 'Перемотка')
-  await page.locator('.sim-card', { has: page.locator(`b:text-is("${days}")`) }).click()
-  await closeWin(page)
+  const target = (await game(page)).day + days
+  for (let guard = 0; guard < 60; guard++) {
+    const left = target - (await game(page)).day
+    if (left <= 0) break
+    const card = [120, 90, 30, 7, 1].find((d) => d <= left)!
+    await openWin(page, 'Перемотка')
+    await page.locator('.sim-card', { has: page.locator(`b:text-is("${card}")`) }).click()
+    await closeWin(page)
+    await dismissModals(page)
+  }
+  expect((await game(page)).day).toBe(target)
 }
 // Грузовик въезжает с анимацией (1 с). На телефоне окно закрывает сцену, и после его закрытия въезд
 // начинается заново: первые ~0,4 с грузовик целиком за левым краем. Ждём конкретного состояния — въезд закончен.
@@ -30,7 +52,10 @@ const truckParked = async (page: Page) => {
     return !!el && el.getAnimations().every((a) => a.playState !== 'running')
   })
 }
-const okLevelUp = (page: Page) => page.getByRole('button', { name: 'Отлично!' }).click()
+const okLevelUp = async (page: Page) => {
+  await page.getByRole('button', { name: 'Отлично!' }).click()
+  await dismissModals(page)
+}
 
 test('основной сценарий: поставка, продажа, правило, поток операций, сверка, адаптация, развитие, сохранение', async ({ page }) => {
   await skipTutorial(page)
@@ -154,6 +179,10 @@ test('основной сценарий: поставка, продажа, пр�
   // 9. Сохранение после перезагрузки
   await page.reload()
   await expect(page.locator('.clock-day')).toContainText('День 32')
+  // вернувшемуся игроку игра показывает, что было и что важно сейчас
+  await expect(page.locator('.welcome-win')).toContainText('С возвращением')
+  await expect(page.locator('.welcome-win')).toContainText('Ближайшая цель главы')
+  await dismissModals(page)
   g = await game(page)
   expect(g.rules).toHaveLength(1)
 
@@ -335,6 +364,8 @@ test('архив чеков: после 35+ дней и перезагрузки
   await page.waitForTimeout(500)
   await page.reload()
   await expect(page.locator('.world')).toBeVisible()
+  await expect(page.locator('.welcome-win')).toBeVisible()
+  await dismissModals(page)
   g = await game(page)
   expect(g.day).toBeGreaterThanOrEqual(36)
 

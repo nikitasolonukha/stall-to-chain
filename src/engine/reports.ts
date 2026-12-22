@@ -48,7 +48,7 @@ export function emptySums(): DaySums {
     revenue: 0,
     cogs: 0,
     purchases: 0,
-    expenses: { rent: 0, salary: 0, delivery: 0, upgrade: 0, open_store: 0, interest: 0 },
+    expenses: { rent: 0, salary: 0, delivery: 0, upgrade: 0, open_store: 0, interest: 0, marketing: 0, repair: 0, fine: 0, service: 0, equipment: 0, dc: 0, city: 0 },
     opex: 0,
     investments: 0,
     withdrawals: 0,
@@ -85,11 +85,11 @@ export function addOp(s: DaySums, op: Operation): void {
       for (const l of op.lines) s.unitsReceived += l.qty
       break
     case 'expense':
-      s.expenses[op.category!] += -op.amount
+      s.expenses[op.category!] = (s.expenses[op.category!] ?? 0) - op.amount
       s.opex += -op.amount
       break
     case 'investment':
-      s.expenses[op.category!] += -op.amount
+      s.expenses[op.category!] = (s.expenses[op.category!] ?? 0) - op.amount
       s.investments += -op.amount
       break
     case 'withdrawal':
@@ -107,7 +107,7 @@ export function addOp(s: DaySums, op: Operation): void {
 
 function addSums(s: DaySums, a: DaySums): void {
   for (const k of Object.keys(a) as (keyof DaySums)[]) {
-    if (k === 'expenses') for (const c of Object.keys(a.expenses) as ExpenseCategory[]) s.expenses[c] += a.expenses[c] ?? 0
+    if (k === 'expenses') for (const c of Object.keys(a.expenses) as ExpenseCategory[]) s.expenses[c] = (s.expenses[c] ?? 0) + (a.expenses[c] ?? 0)
     else (s[k] as number) += a[k] as number
   }
 }

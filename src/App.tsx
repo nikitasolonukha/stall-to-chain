@@ -18,6 +18,8 @@ import { OpsTab, opIcon } from './ui/OpsTab'
 import { ProductsTab } from './ui/ProductsTab'
 import { ReportTab } from './ui/ReportTab'
 import { SimTab } from './ui/SimTab'
+import { ackChapters } from './engine/campaign'
+import { ChapterModal, EventModal, GoalPill, WelcomeModal, chapterProgress } from './ui/CampaignUI'
 
 type WinId = 'stock' | 'auto' | 'ops' | 'report' | 'adapt' | 'growth' | 'sim'
 const DOCK: { id: WinId; label: string; short?: string; icon: UiIconName; title: string }[] = [
@@ -100,6 +102,9 @@ export default function App() {
   }, [])
   const [tut, setTut] = useState<number | null>(null)
   const tutChecked = useRef(false)
+  // «решу позже»: событие прячется до конца дня (вечером выберется вариант по умолчанию)
+  const [laterUid, setLaterUid] = useState<number | null>(null)
+  const [welcome, setWelcome] = useState(false)
 
   const clockDay = useRef(0)
   const startLens = useRef<Record<string, number>>({})
@@ -146,6 +151,8 @@ export default function App() {
     if (!loaded || tutChecked.current) return
     tutChecked.current = true
     if (localStorage.getItem(TUT_KEY) !== 'done' && game.day === 1 && game.ops.length === 0) setTut(0)
+    // вернулся к начатой игре: показываем, что было, что важно сейчас и ближайшую цель
+    else if (game.day >= 2) setWelcome(true)
   }, [loaded, game])
   const endTutorial = useCallback(() => {
     localStorage.setItem(TUT_KEY, 'done')
@@ -209,8 +216,14 @@ export default function App() {
   // Игровой цикл: время, приход покупателей, работа продавца
   // в обучении первый покупатель замирает у прилавка, пока игрок на него не нажмёт
   const tutFreeze = !!tutStep?.freeze && loaded && waitingCount(game, store.id, minute) > 0
+  // событие с выбором и «глава пройдена» показываются, когда не открыто другое окно
+  const pendingEv = game.campaign.events.find((e) => e.uid !== laterUid) ?? null
+  const calm = !win && !summary && !levelUp && !welcome && !wallet && !tutStep
+  const showEvent = calm && !!pendingEv
+  const chapterDone = game.campaign.justFinished[0] ?? null
+  const showChapter = calm && !showEvent && chapterDone !== null
   // любое окно, включая копилку, ставит день на паузу: деньги считают спокойно, касса не меняется под руками
-  const paused = !running || win !== null || wallet !== null || summary !== null || levelUp !== null || !!tutStep?.pause || tutFreeze
+  const paused = !running || win !== null || wallet !== null || summary !== null || levelUp !== null || !!tutStep?.pause || tutFreeze || welcome || showEvent || showChapter
   useEffect(() => {
     if (paused || !loaded) return
     const id = setInterval(() => {
@@ -255,6 +268,7 @@ export default function App() {
   if (!loaded) return <div className="loading">Загружаем сохранение…</div>
 
   const progress = stageProgress(game)
+  const chapter = chapterProgress(game)
   const res = reserved(game)
   const hh = Math.floor(minute / 60)
   const mm = String(Math.floor(minute % 60)).padStart(2, '0')
@@ -294,10 +308,10 @@ export default function App() {
           <span className="level-text">
             <span className="level-name">{STAGE_INFO[game.stage].title}</span>
             <span className="level-bar">
-              <span style={{ width: `${progress.pct}%` }} />
+              <span style={{ width: `${progress.ready ? 100 : chapter.pct}%` }} />
             </span>
             <span className="level-sub">
-              {progress.done ? `сеть собрана: ${game.stores.length} точки` : progress.ready ? `можно: ${progress.next}` : `до «${progress.next}» ${progress.pct}%`}
+              {progress.ready && !progress.done ? `можно: ${progress.next}` : chapter.done ? `★ ${game.campaign.stars} · все главы` : `глава ${chapter.n} · ${chapter.pct}% · ★ ${game.campaign.stars}`}
             </span>
           </span>
         </button>
@@ -380,7 +394,7 @@ export default function App() {
           onServe={(c) => serve(store.id, c, 'player')}
           onAccept={(d: Delivery) => act((g) => acceptDelivery(g, d.id, 'player'))}
         />
-        {coach && !win && !summary && !levelUp && !tutStep && (
+        {coach && calm && !showEvent && (
           <div className={`coach ${coach.tone === 'bad' ? 'bad' : ''}`} role="status">
             <span className="coach-face" aria-hidden>
               !
@@ -389,6 +403,15 @@ export default function App() {
           </div>
         )}
         {!running && !coach && <div className="paused-badge">пауза · нажмите ▶</div>}
+        {!tutStep && <GoalPill game={game} onOpen={() => setWin('growth')} />}
+        {laterUid !== null && game.campaign.events.some((e) => e.uid === laterUid) && calm && (
+          <button className="event-pill" onClick={() => setLaterUid(null)} title="Вернуться к событию">
+            <span className="coach-face" aria-hidden>
+              !
+            </span>
+            Решение ждёт
+          </button>
+        )}
       </main>
       <button className="ticker" onClick={() => setWin('ops')} title="Открыть журнал операций">
         <span className="ticker-head">
@@ -494,6 +517,9 @@ export default function App() {
 
       {summary && <DaySummaryModal s={summary} onNext={() => { setSummary(null); setRunning(true) }} onClose={() => setSummary(null)} onReport={() => { setSummary(null); setWin('report') }} onMoney={(t) => { setSummary(null); setWallet(t) }} hasPocket={game.ownerWallet > 0} />}
       {levelUp && <LevelUpModal stage={levelUp} onClose={() => setLevelUp(null)} />}
+      {welcome && !tutStep && <WelcomeModal game={game} onClose={() => setWelcome(false)} onGoals={() => { setWelcome(false); setWin('growth') }} />}
+      {showEvent && pendingEv && <EventModal key={pendingEv.uid} game={game} ev={pendingEv} onLater={() => setLaterUid(pendingEv.uid)} />}
+      {showChapter && chapterDone !== null && <ChapterModal game={game} n={chapterDone} onClose={() => act((g) => ackChapters(g), { quiet: true })} />}
 
       {tutStep && !summary && !levelUp && (win === null || tutStep.inWin) && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} musicOn={musicOn} onMusic={() => setMusicOn(!musicOn)} stage={game.stage} />}
 

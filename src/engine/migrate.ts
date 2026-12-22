@@ -1,0 +1,62 @@
+// Перевод сохранений старых версий в текущую. Чистая функция без времени и случайности:
+// метку архива для сохранений без неё передаёт вызывающий (store.ts), тесты передают свою.
+
+import { newCampaign } from './campaign'
+import { startRival } from './rival'
+import { compactOps } from './reports'
+import { JOURNAL_DAYS } from './engine'
+import type { GameState } from './types'
+
+export const SAVE_SCHEMA = 2
+
+/** Подходит ли объект как сохранение (версии 1 или 2) */
+export function isSave(x: unknown): x is GameState {
+  const s = x as { schema?: number; stores?: unknown; ops?: unknown } | null
+  return !!s && (s.schema === 1 || s.schema === 2) && Array.isArray(s.stores) && Array.isArray(s.ops)
+}
+
+/**
+ * Версия 1 → 2: недостающие поля получают значения по умолчанию, глава ставится по этапу
+ * (магазин — глава 2, сеть — 3, сеть из 4 точек — глава 3 пройдена). Звёзд и целей у старой игры нет: их не выдумываем.
+ * Возвращает, сколько старых дней журнала свернулось при загрузке.
+ */
+export function migrateSave(saved: GameState, archiveId: string): number {
+  const s = saved as GameState & { schema: number }
+  // поля, которых не было в ранних сборках версии 1
+  s.loan ??= 0
+  s.archive ??= []
+  s.checkpoint ??= null
+  s.opsMade ??= s.ops.length
+  // архива чеков ещё не было: уже свёрнутые дни остаются только итогами (detail не стоит), их чеки не выдумываем
+  s.archiveId ??= archiveId
+  s.pendingArchive ??= []
+  if (!s.campaign) {
+    const c = newCampaign()
+    const stores = s.stores.length
+    c.chapter = s.stage === 'stall' ? 1 : s.stage === 'shop' ? 2 : stores >= 4 ? 4 : 3
+    for (let n = 2; n <= c.chapter; n++) c.chapterStart[n] = n === 2 ? (s.stageDays.shop ?? s.day) : n === 3 ? (s.stageDays.chain ?? s.day) : s.day
+    // проданное за игру: по старым сохранениям видно только, какие товары уже продавались (по прогнозу с данными)
+    for (const p of Object.keys(s.adaptation.forecast[s.stores[0].id] ?? {})) {
+      const cell = s.adaptation.forecast[s.stores[0].id][p]
+      if (cell.samples > 0 && (cell.lastObserved ?? 0) > 0) c.sold[p] = 1
+    }
+    c.nextEventDay = s.day + 2
+    s.campaign = c
+    // сеть из 4 точек версии 1 сразу попадает в главу 4: конкурент объявляется при первой загрузке
+    if (c.chapter === 4) startRival(s)
+    // итоги прошлых дней у старой игры есть только в журнале — цели посчитают их по нему
+    s.campaign = c
+  }
+  // поля кампании, добавленные позже первых сборок версии 2
+  s.campaign.days ??= []
+  s.campaign.rival ??= null
+  s.campaign.perks ??= []
+  s.campaign.discounts ??= []
+  s.campaign.delays ??= []
+  s.campaign.inspections ??= []
+  s.campaign.supplier ??= 'base'
+  s.campaign.dc ??= null
+  s.schema = SAVE_SCHEMA
+  // огромный журнал старого сохранения сразу сворачиваем; его чеки уходят в архив, а не теряются
+  return compactOps(s, s.day - 1 - JOURNAL_DAYS)
+}

@@ -3331,3 +3331,305 @@ button.hud-card:active {
   background: var(--paper-2);
   border: 2px dashed rgba(43, 36, 32, 0.35);
 }
+
+/* ───── кампания: главы, цели, события, коллекция ───── */
+.goal-pill {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(340px, 46%);
+  padding: 5px 10px 5px 6px;
+  background: var(--paper);
+  border: var(--border);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.goal-pill .goal-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+.goal-pill small {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.goal-pill b {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.goal-num {
+  flex: none;
+  font-weight: 800;
+  font-size: 13px;
+  background: var(--paper-3);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.goal-pill.ok {
+  background: #eafbe6;
+}
+.goal-pill.fail {
+  background: #fdeee0;
+}
+.event-win,
+.welcome-win {
+  width: min(540px, 100%);
+}
+.event-text {
+  font-size: 16px;
+  margin: 0 0 6px;
+}
+.event-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0 8px;
+}
+.event-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  width: 100%;
+}
+.event-choice b {
+  font-size: 16px;
+}
+.event-choice span {
+  font-weight: 500;
+  font-size: 13px;
+  opacity: 0.9;
+}
+.chapter-stars {
+  font-weight: 800;
+  font-size: 18px;
+  margin: 0;
+}
+.chapter-next {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #fffaf0;
+  border: var(--border);
+  border-radius: 14px;
+  padding: 10px 14px;
+  text-align: left;
+  width: 100%;
+}
+.welcome-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.welcome-grid .wide {
+  grid-column: 1 / -1;
+}
+.welcome-list {
+  margin: 4px 0 10px;
+  padding-left: 20px;
+}
+.welcome-list li {
+  margin: 2px 0;
+}
+.welcome-goal {
+  background: #fffaf0;
+  border: var(--border);
+  border-radius: 14px;
+  padding: 8px 10px;
+}
+.small-title {
+  font-size: 15px;
+  margin: 6px 0 0;
+}
+.chapter-quest .sec-title {
+  width: 100%;
+}
+.star-count {
+  margin-left: auto;
+  font-weight: 800;
+  background: var(--gold);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 1px 10px;
+  font-size: 15px;
+}
+.chapter-news {
+  margin: -4px 0 0;
+}
+.collection {
+  margin-top: 14px;
+}
+.achv-grid {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.achv-grid li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  background: #f1e6d0;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  opacity: 0.7;
+}
+.achv-grid li.on {
+  background: #fff6d6;
+  opacity: 1;
+  box-shadow: 0 3px 0 var(--ink);
+}
+.achv-grid li span {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.achv-decor {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+@media (max-width: 640px) {
+  .goal-pill {
+    top: 6px;
+    left: 6px;
+    max-width: calc(100% - 12px);
+    padding: 3px 8px 3px 4px;
+  }
+  .goal-pill b {
+    font-size: 12px;
+  }
+  .goal-pill small {
+    font-size: 10px;
+  }
+  .world-box .coach,
+  .world-box .paused-badge {
+    top: 50px;
+  }
+  .welcome-grid {
+    gap: 6px;
+  }
+  .welcome-grid .sum-cell {
+    padding: 6px 10px;
+  }
+  .welcome-grid .sum-cell b {
+    font-size: 15px;
+  }
+}
+@media (min-width: 641px) and (max-width: 1180px) {
+  .world-box .coach,
+  .world-box .paused-badge {
+    top: 58px;
+  }
+}
+.event-pill {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 4px;
+  background: #fff1c2;
+  border: var(--border);
+  border-radius: 999px;
+  box-shadow: 0 4px 0 var(--ink);
+  font: inherit;
+  font-weight: 800;
+  color: var(--ink);
+  cursor: pointer;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+@media (max-width: 640px) {
+  .event-pill {
+    top: 6px;
+    right: 6px;
+    padding: 2px 10px 2px 2px;
+    font-size: 12px;
+  }
+  .event-pill .coach-face {
+    width: 24px;
+    height: 24px;
+  }
+}
+.sites {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.site {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: #f6ead2;
+  border: var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--ink);
+}
+.site.on {
+  background: #fff6d6;
+  outline: 4px solid var(--gold);
+  outline-offset: 0;
+}
+.site-title {
+  font-size: 16px;
+}
+.site-text {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.site-stats,
+.site-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.site .up {
+  color: var(--green-dark);
+}
+.site .down {
+  color: var(--red-dark);
+}
+@media (max-width: 900px) {
+  .sites {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* глава 4: конкурент */
+.rival-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.rival-stats .tile { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; }
+.rival-stats b { font-size: 1.35rem; }
+.rival-stats b.bad { color: var(--red, #c0392b); }
+.rival-stats b.good { color: var(--green-dark, #2e7d32); }
+.rival-prices { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.rival-prices .gbtn { min-width: 58px; }
+.rival-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+@media (max-width: 640px) {
+  .rival-actions .gbtn { flex: 1 1 100%; }
+}

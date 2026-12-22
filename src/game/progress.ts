@@ -3,7 +3,7 @@ import { fixedCosts, nextStoreName, openStoreChecks, runwayDays, upgradeChecks }
 import { summarize } from '../engine/reports'
 import type { GameState, Operation } from '../engine/types'
 import { fmt } from '../engine/engine'
-import { pname } from '../ui/format'
+import { CATEGORY_SHORT, pname } from '../ui/format'
 
 /** Насколько выполнено одно условие: 0…1 */
 export function checkRatio(c: { ok: boolean; current: string; target: string }): number {
@@ -96,7 +96,7 @@ export function shortOp(op: Operation): { text: string; tone: 'pos' | 'neg' | 'w
     case 'purchase':
       return { text: `Поставка +${op.lines.reduce((s, l) => s + l.qty, 0)} шт · −${fmt(-op.amount)} ₽`, tone: 'neg' }
     case 'expense':
-      return { text: `${{ rent: 'Аренда', salary: 'Зарплата', delivery: 'Доставка', upgrade: 'Ремонт', open_store: 'Новая точка', interest: 'Проценты' }[op.category!]} · −${fmt(-op.amount)} ₽`, tone: 'neg' }
+      return { text: `${CATEGORY_SHORT[op.category!]} · −${fmt(-op.amount)} ₽`, tone: 'neg' }
     case 'investment':
       return { text: `${op.note} · −${fmt(-op.amount)} ₽`, tone: 'neg' }
     case 'withdrawal':
@@ -120,9 +120,9 @@ export function tickCard(op: Operation): { title: string; amount: string; detail
       return { title: 'Поставка', amount: money(op.amount), detail: `+${op.lines.reduce((s, l) => s + l.qty, 0)} шт. на полки`, tone: 'neg' }
     case 'expense':
       return {
-        title: { rent: 'Аренда', salary: 'Зарплата', delivery: 'Доставка', upgrade: 'Ремонт', open_store: 'Новая точка', interest: 'Проценты' }[op.category!] ?? 'Расход',
+        title: CATEGORY_SHORT[op.category!] ?? 'Расход',
         amount: money(op.amount),
-        detail: 'расход бизнеса',
+        detail: op.category === 'rent' || op.category === 'salary' || op.category === 'delivery' || op.category === 'interest' ? 'расход бизнеса' : (op.note ?? 'расход бизнеса'),
         tone: 'neg',
       }
     case 'investment':

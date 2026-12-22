@@ -3,6 +3,8 @@
 
 export type StageId = 'stall' | 'shop' | 'chain'
 export type StoreKind = 'stall' | 'shop'
+/** Район точки: двор (обычный), вокзал, спальный район, университет, бизнес-центр */
+export type DistrictId = 'yard' | 'station' | 'sleep' | 'uni' | 'office'
 export type ProductId = string
 
 export interface Product {
@@ -39,6 +41,8 @@ export interface StoreState {
   id: string
   name: string
   kind: StoreKind
+  /** Район. Нет поля (сохранения версии 1) — обычный двор */
+  district?: DistrictId
   openedDay: number
   stock: Record<ProductId, number>
   /** Скользящая средняя цена закупки — для себестоимости проданного */
@@ -79,7 +83,9 @@ export interface Delivery {
 
 export type OpType = 'sale' | 'missed' | 'purchase' | 'expense' | 'withdrawal' | 'investment' | 'deposit' | 'loan'
 export type OpSource = 'player' | 'auto' | 'sim' | 'system'
-export type ExpenseCategory = 'rent' | 'salary' | 'delivery' | 'upgrade' | 'open_store' | 'interest'
+/** Расходы: rent…interest, marketing (реклама, ярмарка, лояльность), repair (ремонт, подготовка к проверке), fine (штраф), service (курьеры).
+ *  Вложения в рост: upgrade, open_store, equipment (оборудование, карта лояльности), dc (распределительный центр), city (выход в новый город). */
+export type ExpenseCategory = 'rent' | 'salary' | 'delivery' | 'upgrade' | 'open_store' | 'interest' | 'marketing' | 'repair' | 'fine' | 'service' | 'equipment' | 'dc' | 'city'
 
 export interface OpLine {
   productId: ProductId
@@ -189,7 +195,8 @@ export interface GameMessage {
 }
 
 export interface GameState {
-  schema: 1
+  /** 1 — версия 1 (без глав), 2 — с главами и событиями; старые сохранения переводятся в loadSave */
+  schema: 2
   seed: number
   rng: number
   day: number
@@ -222,6 +229,127 @@ export interface GameState {
   opsMade: number
   /** Накопительные итоги для условий развития (дублируют сумму по журналу, сверяются в тестах) */
   totals: { revenue: number; cogs: number }
+  /** Главы, цели, события и всё, что появилось во второй версии */
+  campaign: Campaign
+}
+
+// ───────────────────────── кампания (версия 2) ─────────────────────────
+
+export type GoalKind = 'sell' | 'no_missed' | 'revenue' | 'week_missed' | 'week_profit' | 'week_offer'
+
+/** Цель дня или недели. Прогресс считается из журнала, награда — звёзды (на деньги не влияют) */
+export interface Goal {
+  kind: GoalKind
+  title: string
+  productId?: ProductId
+  target: number
+  from: number
+  to: number
+  stars: number
+  /** null — ещё идёт, true — выполнена, false — не вышло */
+  done: boolean | null
+}
+
+export interface EventChoice {
+  id: string
+  label: string
+  /** Что будет: короткое пояснение под кнопкой */
+  hint: string
+  /** Сколько стоит этот вариант (если не задано — стоимость события для любого варианта, кроме отказа) */
+  cost?: number
+}
+
+export type EventKind = 'wholesale' | 'ad' | 'fair' | 'rival' | 'heat' | 'fridge' | 'inspection' | 'supply' | 'holiday' | 'contract'
+
+export type SupplierId = 'base' | 'bulk'
+
+/** Конкурент рядом с одной из точек (глава 4) */
+export interface Rival {
+  name: string
+  storeId: string
+  announced: number
+  /** День открытия: до него он только объявлен */
+  opens: number
+  /** Его уровень цен относительно рекомендованных (0,75–1,05) */
+  priceIdx: number
+  /** Сколько денег он готов потерять, прежде чем закрыться */
+  budget: number
+  closed: number | null
+  /** У вас есть карта лояльности (на всю сеть) */
+  loyalty: boolean
+  /** Его доля покупателей в вашей точке по его товарам за последний день */
+  share: number
+  /** Сколько дней подряд его доля не выше 35% */
+  streak: number
+}
+
+/** Событие с выбором. Пока не решено, перемотка на нём останавливается; в конце дня без решения выбирается вариант по умолчанию */
+export interface GameEvent {
+  uid: number
+  kind: EventKind
+  day: number
+  title: string
+  text: string
+  choices: EventChoice[]
+  /** Что выбирается само, если игрок не решил до конца дня */
+  fallback: string
+  storeId: string
+  productId?: ProductId
+  qty?: number
+  cost?: number
+  /** День, на который рассчитано событие (ярмарка в субботу) */
+  target?: number
+}
+
+/** Временный множитель спроса: реклама, ярмарка, жара. Действует с from по to включительно */
+export interface Effect {
+  /** '*' — все точки */
+  storeId: string
+  /** '*' — все товары */
+  products: ProductId[] | '*'
+  mult: number
+  from: number
+  to: number
+  label: string
+}
+
+export interface Campaign {
+  chapter: number
+  /** День начала каждой главы: ключ — номер главы */
+  chapterStart: Record<string, number>
+  /** Главы, завершение которых интерфейс ещё не показал */
+  justFinished: number[]
+  stars: number
+  /** Достижение → день получения */
+  achievements: Record<string, number>
+  daily: Goal | null
+  weekly: Goal | null
+  /** Итоги последних целей для ленты: день, текст, удалось ли */
+  goalLog: { day: number; title: string; done: boolean; stars: number }[]
+  events: GameEvent[]
+  /** Решения по событиям: день, событие, выбор */
+  decisions: { day: number; kind: EventKind; title: string; choice: string; label: string }[]
+  effects: Effect[]
+  nextEventDay: number
+  /** Сколько штук каждого товара продано за игру (для целей ассортимента) */
+  sold: Record<ProductId, number>
+  /** Итоги последних 28 дней (для целей и глав без пересчёта журнала) */
+  days: { day: number; revenue: number; result: number; sales: number; missed: number }[]
+  rival: Rival | null
+  /** Постоянные улучшения точек: новый холодильник, витрина с напитками */
+  perks: { storeId: string; id: 'fridge' | 'showcase'; day: number }[]
+  /** Договоры со скидкой на категорию */
+  discounts: { category: string; mult: number; to: number }[]
+  /** Поставки в точку, которые сдвинутся на день (срыв поставки) */
+  delays: { storeId: string; day: number }[]
+  /** Поставщик сети (глава 5) */
+  supplier: SupplierId
+  /** Распределительный центр: с какого дня работает */
+  dc: { day: number } | null
+  /** Проверки, к которым не подготовились: в этот день решается, будет ли штраф */
+  inspections: { storeId: string; day: number }[]
+  /** Почему перемотка должна остановиться после этого дня; сбрасывается в начале каждого вечера */
+  stop: string | null
 }
 
 /** Итоги одного дня по одной точке (или по компании: ключ '' — операции без точки) */

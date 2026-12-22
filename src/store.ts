@@ -3,8 +3,8 @@
 
 import { del, get, set } from 'idb-keyval'
 import { useSyncExternalStore } from 'react'
-import { createGame, JOURNAL_DAYS } from './engine/engine'
-import { compactOps } from './engine/reports'
+import { createGame } from './engine/engine'
+import { isSave, migrateSave, SAVE_SCHEMA } from './engine/migrate'
 import { clearArchive, pruneArchive, writeArchive } from './archive'
 import type { ActionResult, GameState } from './engine/types'
 
@@ -100,17 +100,10 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
     } catch {
       // повреждённая запасная копия — просто берём основное сохранение
     }
-    if (saved && saved.schema === 1) {
-      // сохранения старых версий: кредита и архива журнала ещё не было
-      saved.loan ??= 0
-      saved.archive ??= []
-      saved.checkpoint ??= null
-      saved.opsMade ??= saved.ops.length
-      // архива чеков ещё не было: уже свёрнутые дни остаются только итогами (detail не стоит), их чеки не выдумываем
-      saved.archiveId ??= `g${saved.seed}-${Date.now().toString(36)}`
-      saved.pendingArchive ??= []
-      // огромный журнал старого сохранения сразу сворачиваем; его чеки уходят в архив, а не теряются
-      const moved = compactOps(saved, saved.day - 1 - JOURNAL_DAYS)
+    if (isSave(saved)) {
+      // сохранения старых версий: недостающие поля и главы; огромный журнал сразу сворачивается, чеки уходят в архив
+      const wasOld = saved.schema !== SAVE_SCHEMA
+      const moved = migrateSave(saved, `g${saved.seed}-${Date.now().toString(36)}`) || (wasOld ? 1 : 0)
       emit({ game: saved, rev: snap.rev + 1, loaded: true, saveState: 'saved' })
       if (moved || saved.pendingArchive.length) scheduleSave(true)
       void pruneArchive(saved.archiveId).catch((e) => console.error('Архив чеков: не удалось убрать старые игры', e))

@@ -1,4 +1,4 @@
-import type { Product, StageId, StoreKind } from './types'
+import type { DistrictId, Product, StageId, StoreKind } from './types'
 
 // Справочник товаров. baseDemand — «оценка поставщика» для ларька.
 // Настоящий спрос в каждой точке отличается (скрытый множитель места, тренды, выходные),
@@ -74,7 +74,7 @@ export const GROWTH_CUSHION_DAYS = 3
 /** Насколько сильно общий уровень цен точки отпугивает покупателей (поток × индекс цен^−k) */
 export const PRICE_TRAFFIC_K = 1.2
 
-export const STORE_NAMES = ['На Садовой', 'У вокзала', 'Северный', 'Речной']
+export const STORE_NAMES = ['На Садовой', 'У вокзала', 'Северный', 'Речной', 'Парковый', 'Заречный', 'Липовый', 'Центральный']
 
 export function stageRank(s: StageId): number {
   return STAGE_ORDER.indexOf(s)
@@ -82,4 +82,89 @@ export function stageRank(s: StageId): number {
 
 export function isUnlocked(p: Product, stage: StageId): boolean {
   return stageRank(stage) >= stageRank(p.unlock)
+}
+
+export interface District {
+  id: DistrictId
+  title: string
+  /** Как называется точка в этом районе (для двора — по порядку из STORE_NAMES) */
+  place?: string
+  /** Общий поток покупателей */
+  traffic: number
+  /** Множитель аренды */
+  rent: number
+  /** Спрос по категориям товаров (нет категории — ×1) */
+  cats: Record<string, number>
+  /** Отдельные товары поверх категории */
+  items?: Record<string, number>
+  /** Будни и выходные: у обычной точки 0,95 и 1,25 */
+  weekday: number
+  weekend: number
+  /** Насколько покупатели чувствуют цену: ×эластичность */
+  elastic: number
+  /** Одной строкой для карточки участка */
+  text: string
+}
+
+/** Районы точек сети. «Двор» в точности повторяет точку версии 1 (путь из рилса не меняется). */
+export const DISTRICTS: Record<DistrictId, District> = {
+  yard: { id: 'yard', title: 'Двор', traffic: 1, rent: 1, cats: {}, weekday: 0.95, weekend: 1.25, elastic: 1, text: 'Обычный спрос на всё, в выходные людей больше.' },
+  station: {
+    id: 'station',
+    title: 'Вокзал',
+    place: 'Привокзальный',
+    traffic: 1.35,
+    rent: 1.6,
+    cats: { Напитки: 1.45, Снеки: 1.4, Молочное: 0.6, Хлеб: 0.85, Фрукты: 0.8, Хозтовары: 0.45, Заморозка: 0.7 },
+    weekday: 1,
+    weekend: 1,
+    elastic: 0.85,
+    text: 'Людей много каждый день, берут воду и снеки и не смотрят на цену. Аренда дорогая, молочное и хозтовары почти не идут.',
+  },
+  sleep: {
+    id: 'sleep',
+    title: 'Спальный район',
+    place: 'Жилой квартал',
+    traffic: 0.95,
+    rent: 0.75,
+    cats: { Молочное: 1.4, Хлеб: 1.45, Фрукты: 1.3, Хозтовары: 1.5, Заморозка: 1.3, Снеки: 0.8 },
+    items: { energy: 0.55 },
+    weekday: 0.85,
+    weekend: 1.5,
+    elastic: 1.15,
+    text: 'Дешёвая аренда. Хлеб, молоко, фрукты и хозтовары, особенно в выходные. Цены замечают.',
+  },
+  uni: {
+    id: 'uni',
+    title: 'Университет',
+    place: 'Студенческий',
+    traffic: 1.1,
+    rent: 1,
+    cats: { Снеки: 1.6, Напитки: 1.2, Заморозка: 1.25, Молочное: 0.7, Хозтовары: 0.35, Фрукты: 0.8 },
+    items: { energy: 1.9, cheese: 0.5 },
+    weekday: 1.2,
+    weekend: 0.55,
+    elastic: 1.35,
+    text: 'Студенты: энергетики, чипсы, шоколад, пицца. В выходные пусто, к ценам очень чувствительны.',
+  },
+  office: {
+    id: 'office',
+    title: 'Бизнес-центр',
+    place: 'Деловой',
+    traffic: 1,
+    rent: 1.4,
+    cats: { Напитки: 1.3, Фрукты: 1.35, Молочное: 1.1, Хозтовары: 0.5, Хлеб: 0.8 },
+    items: { cheese: 1.4, choco: 1.2 },
+    weekday: 1.35,
+    weekend: 0.4,
+    elastic: 0.7,
+    text: 'В будни обеденный наплыв, цену почти не замечают — можно держать выше. В выходные почти пусто, аренда выше обычной.',
+  },
+}
+
+export const DISTRICT_ORDER: DistrictId[] = ['yard', 'station', 'sleep', 'uni', 'office']
+
+/** Множитель спроса района на товар (категория × отдельный товар) */
+export function districtMult(d: District, p: Product): number {
+  return (d.cats[p.category] ?? 1) * (d.items?.[p.id] ?? 1)
 }

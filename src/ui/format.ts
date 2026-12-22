@@ -31,6 +31,30 @@ export const CATEGORY_LABEL: Record<ExpenseCategory, string> = {
   upgrade: 'Расширение',
   open_store: 'Новая точка',
   interest: 'Проценты по кредиту',
+  marketing: 'Реклама и ярмарки',
+  repair: 'Ремонт и проверки',
+  fine: 'Штрафы',
+  service: 'Сервис и договоры',
+  equipment: 'Оборудование',
+  dc: 'Распределительный центр',
+  city: 'Новый город',
+}
+
+/** Короткие подписи для ленты событий */
+export const CATEGORY_SHORT: Record<ExpenseCategory, string> = {
+  rent: 'Аренда',
+  salary: 'Зарплата',
+  delivery: 'Доставка',
+  upgrade: 'Ремонт',
+  open_store: 'Новая точка',
+  interest: 'Проценты',
+  marketing: 'Реклама',
+  repair: 'Ремонт',
+  fine: 'Штраф',
+  service: 'Сервис',
+  equipment: 'Оборудование',
+  dc: 'Склад РЦ',
+  city: 'Новый город',
 }
 
 export const pname = (id: string) => PRODUCT_BY_ID[id]?.name ?? id
@@ -57,7 +81,7 @@ export function describeOp(op: Operation, storeName: (id: string | null) => stri
       return `Поставка №${op.deliveryId} принята${where}: ${goods}. Касса ${signed(op.amount)} → ${rub(op.cashAfter)}${op.note ? `. ${op.note}` : ''}`
     }
     case 'expense':
-      return `${CATEGORY_LABEL[op.category!]}${where}: ${signed(op.amount)} → касса ${rub(op.cashAfter)}`
+      return `${CATEGORY_LABEL[op.category!]}${where}${op.note && !/^(Аренда|Зарплата|Доставка|Проценты)/.test(op.note) ? ` (${op.note})` : ''}: ${signed(op.amount)} → касса ${rub(op.cashAfter)}`
     case 'investment':
       return `${op.note}: ${signed(op.amount)} → касса ${rub(op.cashAfter)}`
     case 'withdrawal':

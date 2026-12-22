@@ -134,6 +134,12 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
         ))}
       </g>
 
+      {/* примета района за точкой */}
+      <Landmark district={store.district ?? 'yard'} night={lampsOn} t={t} />
+      {game.campaign.rival && game.campaign.rival.storeId === store.id && game.day >= game.campaign.rival.announced && (
+        <RivalShop name={game.campaign.rival.name} open={game.day >= game.campaign.rival.opens} closed={game.campaign.rival.closed !== null} price={game.campaign.rival.priceIdx} night={lampsOn} />
+      )}
+
       {/* тротуар и дорога */}
       <rect x="-2000" y="372" width="5200" height="12" fill="#b9a98c" />
       <rect x="-2000" y="384" width="5200" height="76" fill="#d9ccb0" />
@@ -148,7 +154,7 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
 
       {/* дерево и фонари */}
       <Tree x={1110} />
-      <Tree x={150} small />
+      {!(game.campaign.rival && game.campaign.rival.storeId === store.id) && <Tree x={150} small />}
       <Lamp x={250} on={lampsOn} />
       <Lamp x={1010} on={lampsOn} />
 
@@ -159,6 +165,9 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
       <Person x={bx + bw - (isShop ? 70 : 56)} y={isShop ? 385 : 372} look={storeIndex + 2} scale={0.85} apron />
       <rect x={bx + 10} y={isShop ? 362 : 352} width={bw - 20} height="22" fill="#8a5a36" stroke="#3b2a1a" strokeWidth="2" />
       <CashRegister x={bx + bw - (isShop ? 150 : 140)} y={isShop ? 330 : 320} />
+
+      {/* украшения из коллекции: открываются достижениями, на игру не влияют */}
+      <Decor got={game.campaign.achievements} x={bx} w={bw} shop={isShop} lampsOn={lampsOn} />
 
       {/* грузовик */}
       {arrived.length > 0 && (
@@ -261,6 +270,167 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
         </g>
       )}
     </svg>
+  )
+}
+
+/** Здание на заднем плане, по которому видно район точки */
+/** Дискаунтер конкурента слева на заднем плане: объявлен — леса, открыт — вывеска и ценник, закрыт — доски */
+function RivalShop({ name, open, closed, price, night }: { name: string; open: boolean; closed: boolean; price: number; night: boolean }) {
+  const st = { stroke: '#3b2a1a', strokeWidth: 2.5, strokeLinejoin: 'round' as const }
+  return (
+    <g {...st} className="rival-shop">
+      <rect x="20" y="262" width="220" height="118" fill="#e9e2d3" />
+      <rect x="20" y="246" width="220" height="30" fill={closed ? '#9a9184' : '#d8452f'} />
+      <text x="130" y="269" textAnchor="middle" fill="#fff" stroke="none" style={{ fontWeight: 800, fontSize: 20, letterSpacing: 1 }}>
+        {name.toUpperCase()}
+      </text>
+      <rect x="36" y="292" width="110" height="70" fill={night && open && !closed ? '#ffe08a' : '#cfe6f2'} />
+      <rect x="168" y="300" width="52" height="80" fill="#8a7a66" />
+      {!open && !closed && (
+        <g>
+          {[40, 80, 120, 160, 200].map((x) => (
+            <path key={x} d={`M${x} 380 V250`} stroke="#b4874f" strokeWidth="4" />
+          ))}
+          <path d="M20 300 H240 M20 340 H240" stroke="#b4874f" strokeWidth="4" />
+          <text x="130" y="326" textAnchor="middle" className="w-sub" stroke="none">СКОРО</text>
+        </g>
+      )}
+      {open && !closed && (
+        <g>
+          <path d="M60 300 l50 0 l8 14 l-8 14 l-50 0 z" fill="#ffd54a" />
+          <text x="86" y="320" textAnchor="middle" fill="#3b2a1a" stroke="none" style={{ fontWeight: 800, fontSize: 16 }}>
+            {price < 1 ? `−${Math.round((1 - price) * 100)}%` : 'ЦЕНЫ'}
+          </text>
+        </g>
+      )}
+      {closed && (
+        <g>
+          <path d="M30 300 L150 356 M30 356 L150 300" stroke="#8a5a36" strokeWidth="7" />
+          <text x="130" y="244" textAnchor="middle" className="w-sub" stroke="none">ЗАКРЫТО</text>
+        </g>
+      )}
+    </g>
+  )
+}
+
+function Landmark({ district, night, t }: { district: string; night: boolean; t: number }) {
+  const wall = mix('#c9b79c', '#5e5a78', Math.min(1, t * 1.1))
+  const win = night ? '#ffe08a' : '#cfe6f2'
+  const st = { stroke: '#3b2a1a', strokeWidth: 2.5, strokeLinejoin: 'round' as const }
+  if (district === 'station')
+    return (
+      <g {...st}>
+        <rect x="800" y="240" width="300" height="140" fill={wall} />
+        <rect x="910" y="150" width="80" height="100" fill={wall} />
+        <circle cx="950" cy="190" r="24" fill="#fff4dc" />
+        <path d="M950 190 v-14 M950 190 l10 6" strokeWidth="3" />
+        {[830, 880, 1010, 1060].map((x) => (
+          <path key={x} d={`M${x} 360 v-60 a14 14 0 0 1 28 0 v60 z`} fill={win} />
+        ))}
+        <rect x="930" y="300" width="40" height="80" fill="#8a5a36" />
+        <text x="950" y="272" textAnchor="middle" className="w-sub" stroke="none">ВОКЗАЛ</text>
+      </g>
+    )
+  if (district === 'uni')
+    return (
+      <g {...st}>
+        <path d="M800 250 l150 -60 l150 60 z" fill={wall} />
+        <rect x="810" y="250" width="280" height="22" fill={wall} />
+        {[830, 880, 930, 980, 1030, 1070].map((x) => (
+          <rect key={x} x={x} y="272" width="16" height="96" fill="#f3e3c3" />
+        ))}
+        <rect x="800" y="366" width="300" height="14" fill={wall} />
+        <text x="950" y="244" textAnchor="middle" className="w-sub" stroke="none">УНИВЕРСИТЕТ</text>
+      </g>
+    )
+  if (district === 'office')
+    return (
+      <g {...st}>
+        <rect x="820" y="90" width="120" height="290" fill={mix('#7fb3d5', '#3a4f78', Math.min(1, t * 1.1))} />
+        <rect x="960" y="150" width="130" height="230" fill={mix('#9cc6de', '#41577f', Math.min(1, t * 1.1))} />
+        {Array.from({ length: 9 }, (_, r) => (
+          <g key={r}>
+            <line x1="820" y1={120 + r * 30} x2="940" y2={120 + r * 30} strokeWidth="1.5" />
+            <line x1="960" y1={180 + r * 24} x2="1090" y2={180 + r * 24} strokeWidth="1.5" />
+          </g>
+        ))}
+        {night && [130, 190, 250, 214, 286].map((y, i) => <rect key={y} x={i < 3 ? 840 + i * 30 : 980 + i * 20} y={y} width="18" height="10" fill={win} strokeWidth="1" />)}
+      </g>
+    )
+  if (district === 'sleep')
+    return (
+      <g {...st}>
+        {[800, 960].map((x, k) => (
+          <g key={x}>
+            <rect x={x} y={k ? 200 : 170} width="140" height={k ? 180 : 210} fill={wall} />
+            {Array.from({ length: k ? 6 : 7 }, (_, r) =>
+              Array.from({ length: 4 }, (_, c) => <rect key={`${r}-${c}`} x={x + 14 + c * 32} y={(k ? 214 : 184) + r * 26} width="16" height="14" fill={(r + c + k) % 3 ? win : '#e9dcc0'} strokeWidth="1.5" />),
+            )}
+          </g>
+        ))}
+      </g>
+    )
+  return null
+}
+
+/** Украшения улицы из коллекции достижений */
+function Decor({ got, x, w, shop, lampsOn }: { got: Record<string, number>; x: number; w: number; shop: boolean; lampsOn: boolean }) {
+  const has = (id: string) => !!got[id]
+  const roof = shop ? 110 : 168
+  const awningY = shop ? 186 : 198
+  return (
+    <g stroke="#3b2a1a" strokeWidth="2.5" strokeLinejoin="round" pointerEvents="none">
+      {has('first_sale') &&
+        [x - 58, x - 26].map((px, i) => (
+          <g key={px} transform={`translate(${px} 384)`}>
+            <path d="M-12 0 l3 -22 h18 l3 22 z" fill="#c8643a" />
+            <circle cx="-5" cy="-30" r="7" fill={i ? '#f5b700' : '#e2553e'} />
+            <circle cx="6" cy="-34" r="7" fill={i ? '#e07a8f' : '#f5b700'} />
+            <circle cx="0" cy="-26" r="4" fill="#fff4dc" strokeWidth="1.5" />
+          </g>
+        ))}
+      {has('clean_day') && (
+        <g>
+          <path d={`M${x - 14} ${awningY} q${(w + 28) / 2} 26 ${w + 28} 0`} fill="none" strokeWidth="2" />
+          {Array.from({ length: 9 }, (_, i) => {
+            const t = (i + 0.5) / 9
+            const px = x - 14 + t * (w + 28)
+            const py = awningY + 4 * 26 * t * (1 - t) * 0.5 * 2
+            return <circle key={i} cx={px} cy={py + 4} r="5" fill={lampsOn ? ['#ffe08a', '#ff8fa3', '#8fd3ff'][i % 3] : ['#e2c79a', '#e5b8bf', '#b9d6e6'][i % 3]} strokeWidth="1.5" />
+          })}
+        </g>
+      )}
+      {has('shop') && (
+        <g transform={`translate(${x + w - 26} ${roof + 6})`}>
+          <path d="M0 -16 l4.7 9.6 10.6 1.5 -7.7 7.5 1.8 10.5 -9.4 -5 -9.4 5 1.8 -10.5 -7.7 -7.5 10.6 -1.5 z" fill="#f5b700" />
+        </g>
+      )}
+      {has('four') && (
+        <rect x={shop ? x - 16 : x + w / 2 - 66} y={shop ? roof - 6 : roof - 6} width={shop ? w + 32 : 132} height={shop ? 56 : 44} rx="10" fill="none" stroke={lampsOn ? '#ff5fa2' : '#c98aa6'} strokeWidth="4" opacity={lampsOn ? 1 : 0.7} />
+      )}
+      {has('rev1m') && (
+        <g transform={`translate(${x + 24} ${roof - 4})`}>
+          <rect x="-2" y="-64" width="4" height="64" fill="#5d6b7a" />
+          <path d="M2 -62 h34 l-8 10 8 10 h-34 z" fill="#3ca55c" />
+        </g>
+      )}
+      {has('fair') && (
+        <g transform="translate(1180 384)">
+          <rect x="-58" y="-26" width="76" height="8" rx="3" fill="#a8743f" />
+          <rect x="-58" y="-40" width="76" height="8" rx="3" fill="#a8743f" />
+          <path d="M-52 -18 v18 M12 -18 v18" />
+        </g>
+      )}
+      {has('stars25') && (
+        <g transform={`translate(${x + 30} ${shop ? 150 : 232})`}>
+          <path d="M-14 0 q0 -16 14 -16 q14 0 14 16 z" fill="#5d6b7a" />
+          <circle cx="0" cy="-20" r="9" fill="#5d6b7a" />
+          <path d="M-7 -27 l2 -7 4 5 M7 -27 l-2 -7 -4 5" fill="#5d6b7a" />
+          <circle cx="-3" cy="-21" r="1.5" fill="#ffe08a" stroke="none" />
+          <circle cx="3" cy="-21" r="1.5" fill="#ffe08a" stroke="none" />
+        </g>
+      )}
+    </g>
   )
 }
 
