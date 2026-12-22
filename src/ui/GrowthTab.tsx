@@ -1,4 +1,5 @@
 import { ShareSection } from './ShareUI'
+import { StoreGrowthSection, TreeSection } from './ProgressUI'
 import { useState } from 'react'
 import { DISTRICTS, KIND_CONFIG, STAGE_INFO, STAGE_ORDER, stageRank } from '../engine/catalog'
 import { extraDistrictSlot, maxStores, storeCost } from '../engine/city'
@@ -9,11 +10,11 @@ import { UiIcon, type UiIconName } from '../game/icons'
 import { checkRatio } from '../game/progress'
 import { act } from '../store'
 import { Advisor } from './kit'
-import { ChapterSection, CitySection, CollectionSection, DecisionsList, PathSection, RegionSection, RivalSection } from './CampaignUI'
+import { ChapterSection, CitySection, DecisionsList, PathSection, RegionSection, RivalSection } from './CampaignUI'
 
 const STAGE_ICON: Record<StageId, UiIconName> = { stall: 'store', shop: 'store', chain: 'chain' }
 
-export function GrowthTab({ game, onStoreOpened, onShare }: { game: GameState; onStoreOpened: (id: string) => void; onShare: () => void }) {
+export function GrowthTab({ game, storeId, onStoreOpened, onShare }: { game: GameState; storeId: string; onStoreOpened: (id: string) => void; onShare: () => void }) {
   const cur = stageRank(game.stage)
   // последнее место главы 3 — только в новом районе: участки там, где уже есть точки, не предлагаем
   const lastSlot = extraDistrictSlot(game) && game.stores.length + 1 >= maxStores(game)
@@ -45,6 +46,8 @@ export function GrowthTab({ game, onStoreOpened, onShare }: { game: GameState; o
       </Advisor>
 
       <ChapterSection game={game} />
+      <StoreGrowthSection game={game} storeId={storeId} />
+      <TreeSection game={game} storeId={storeId} />
       <RivalSection game={game} />
       <RegionSection game={game} />
       <PathSection game={game} />
@@ -121,7 +124,6 @@ export function GrowthTab({ game, onStoreOpened, onShare }: { game: GameState; o
       )}
 
       <DecisionsList game={game} />
-      <CollectionSection game={game} />
 
       <p className="muted small">
         Зачем расти: у ларька маленький склад и мало покупателей, доход упирается в потолок. Магазин даёт больше товаров и поток, но аренда и зарплата

@@ -45,6 +45,8 @@ export interface StoreState {
   district?: DistrictId
   /** Точка выкуплена у конкурента: в лимит точек не входит, место под свою не занимает */
   acquired?: boolean
+  /** Уровни роста точки 0–5: вывеска, витрина, касса, зал, фасад */
+  growth?: number
   /** Премиум-ремонт (путь «Премиум»): покупатели меньше смотрят на цену */
   premium?: boolean
   openedDay: number
@@ -332,6 +334,15 @@ export interface Effect {
 }
 
 export interface Campaign {
+  /** Счётчики дел для опыта: список решений обрезается, а опыт не должен уменьшаться */
+  deeds: { decisions: number; scenes: number }
+  /** Дерево улучшений: купленные; ночная смена в точках; день торга; акции дня */
+  tree?: string[]
+  night?: string[]
+  haggle?: number
+  promos?: { storeId: string; productId: ProductId; day: number }[]
+  /** Внешний вид: цвет каждой точки, наряд продавца, прозвище */
+  looks: { colors: Record<string, string>; outfit: string; nick: string | null }
   /** Постоянные покупатели: когда познакомились и согласился ли игрок на их просьбу */
   regulars: Record<string, { met: number; yes: boolean }>
   /** Товар у входа (рисуется на улице) */

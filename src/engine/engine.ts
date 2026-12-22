@@ -24,6 +24,7 @@ import {
 import { campaignCheck, campaignEvening, campaignMorning, effectMult, grant, hrand, newCampaign } from './campaign'
 import { applyDelays } from './incidents'
 import { PREMIUM_ELASTIC } from './path'
+import { has, nightSalary } from './tree'
 import { deliveryFeeFor, extraDistrictSlot, maxStores, procurementMult, storeCost, supplierLead } from './city'
 import { compactOps } from './reports'
 import { nextRandom, poisson, randInt } from './rng'
@@ -144,7 +145,7 @@ export function districtOf(store: StoreState) {
 /** Аренда точки в день: по виду точки и району */
 /** Аренда точки в день; условие второго прохождения «дорогая аренда» — ×1,5 */
 export function rentOf(store: StoreState, state?: GameState): number {
-  return Math.round(KIND_CONFIG[store.kind].rent * districtOf(store).rent * (state?.mods?.rent ? 1.5 : 1))
+  return Math.round(KIND_CONFIG[store.kind].rent * districtOf(store).rent * (state?.mods?.rent ? 1.5 : 1) * (state && has(state, 'g_rent') ? 0.9 : 1))
 }
 
 // ───────────────────────── вспомогательные ─────────────────────────
@@ -177,7 +178,7 @@ export function availableCash(state: GameState): number {
 /** Постоянные расходы всех точек за день: аренда + зарплата (+ проценты по кредиту) */
 export function fixedCosts(state: GameState): number {
   let sum = 0
-  for (const s of state.stores) sum += rentOf(s, state) + KIND_CONFIG[s.kind].salary
+  for (const s of state.stores) sum += rentOf(s, state) + salaryOf(s) + nightSalary(state, s.id)
   return sum + loanInterest(state)
 }
 
@@ -208,7 +209,15 @@ export function inTransit(state: GameState, storeId: string, productId: ProductI
 }
 
 export function capacity(store: StoreState): number {
-  return KIND_CONFIG[store.kind].capacity
+  // рост точки, уровень 2 «Витрина»: полки на 20% вместительнее; без роста — как было
+  const k = KIND_CONFIG[store.kind].capacity
+  return (store.growth ?? 0) >= 2 ? Math.round(k * 1.2) : k
+}
+
+/** Зарплата продавца; рост точки, уровень 3 «Касса самообслуживания» — на 20% меньше */
+export function salaryOf(store: StoreState): number {
+  const k = KIND_CONFIG[store.kind].salary
+  return (store.growth ?? 0) >= 3 ? Math.round(k * 0.8) : k
 }
 
 export function unitCost(state: GameState, productId: ProductId): number {
@@ -325,7 +334,9 @@ export function endDay(state: GameState, source: OpSource = 'sim'): void {
     const k = KIND_CONFIG[store.kind]
     const rent = rentOf(store, state)
     if (rent) expense(state, store.id, 'rent', rent, `Аренда, день ${state.day}`)
-    if (k.salary) expense(state, store.id, 'salary', k.salary, `Зарплата продавца, день ${state.day}`)
+    if (k.salary) expense(state, store.id, 'salary', salaryOf(store), `Зарплата продавца, день ${state.day}${(store.growth ?? 0) >= 3 ? ', касса самообслуживания' : ''}`)
+    const night = nightSalary(state, store.id)
+    if (night) expense(state, store.id, 'salary', night, `Ночной продавец, день ${state.day}`)
   }
   const interest = loanInterest(state)
   if (interest) expense(state, null, 'interest', interest, `Проценты по кредиту ${LOAN_RATE * 100}% в день, долг ${fmt(state.loan)} ₽`)
@@ -699,7 +710,10 @@ export function storeSites(state: GameState): DistrictId[] {
   const n = state.stores.length
   const a = Math.floor(hrand(state.seed, 1000 + n, 41) * 4)
   const b = (a + 1 + Math.floor(hrand(state.seed, 1000 + n, 42) * 3)) % 4
-  return ['yard', special[a], special[b]]
+  const sites: DistrictId[] = ['yard', special[a], special[b]]
+  // улучшение «Разведка участков»: четвёртый на выбор, в конце списка
+  if (has(state, 'g_sites')) sites.push(special.find((d) => !sites.includes(d))!)
+  return sites
 }
 
 export function openStoreChecks(state: GameState): Check[] {
@@ -727,7 +741,7 @@ function starterStock(state: GameState, store: StoreState): number {
   const budget = availableCash(state) - fee - RESERVE_DAYS * fixedCosts(state)
   const want = availableProducts(state).map((p) => ({
     productId: p.id,
-    qty: Math.min(capacity(store), Math.ceil(forecastOf(state, store.id, p.id).value * 2)),
+    qty: Math.min(capacity(store), Math.ceil(forecastOf(state, store.id, p.id).value * (has(state, 'c_manager') ? 4 : 2))),
     uc: unitCost(state, p.id),
   }))
   const total = want.reduce((s, w) => s + w.qty * w.uc, 0)
@@ -850,7 +864,9 @@ export function runAutomation(state: GameState): void {
         }
         const a = rule.action
         let reason = describeTrigger(rule, have, f)
-        let qty = a.kind === 'fixed' ? a.qty : a.kind === 'up_to' ? a.level - have : Math.ceil(f * a.days) - have
+        // улучшение «Роботы знают выходные»: в пятницу и субботу запас на четверть больше
+        const wk = has(state, 'c_robot') && [4, 5].includes(weekdayIndex(state.day)) ? 1.25 : 1
+        let qty = a.kind === 'fixed' ? a.qty : a.kind === 'up_to' ? a.level - have : Math.ceil(f * a.days * wk) - have
         if (qty <= 0) {
           const target = a.kind === 'up_to' ? `${a.level} шт.` : `${Math.ceil(f * (a.kind === 'cover' ? a.days : 0))} шт. (${a.kind === 'cover' ? a.days : 0} дн. по прогнозу)`
           log(rule, store.id, p.id, 'skipped', 0, 0, f, stock, `${reason}; целевой запас уже набран: на складе и в пути ${have} шт., цель ${target}`)

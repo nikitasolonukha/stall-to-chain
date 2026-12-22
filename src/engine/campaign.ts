@@ -56,6 +56,8 @@ export function newCampaign(): Campaign {
     effects: [],
     // первое решение — в первый же день: что выставить у входа
     nextEventDay: 1,
+    deeds: { decisions: 0, scenes: 0 },
+    looks: { colors: {}, outfit: 'base', nick: null },
     regulars: {},
     feature: null,
     rush: null,
@@ -278,7 +280,7 @@ function makeDaily(state: GameState): Goal | null {
   const kinds: Goal['kind'][] = ['sell', 'sell', 'no_missed']
   if (d >= 4) kinds.push('revenue')
   const kind = pick(kinds, hrand(state.seed, d, 11))
-  const base = { from: d, to: d, stars: 1, done: null }
+  const base = { from: d, to: d, stars: has(state, 'c_bonus') ? 2 : 1, done: null }
   if (kind === 'sell') {
     const cands = availableProducts(state)
       .map((p) => ({ p, f: state.stores.reduce((s, st) => s + forecastOf(state, st.id, p.id).value, 0) }))
@@ -324,42 +326,10 @@ function finishGoal(state: GameState, g: Goal, ok: boolean): void {
 
 // ───────────────────────── достижения ─────────────────────────
 
-export interface AchievementDef {
-  id: string
-  title: string
-  text: string
-  /** украшение улицы, которое открывает достижение */
-  decor?: string
-}
-
-export const ACHIEVEMENTS: AchievementDef[] = [
-  { id: 'first_sale', title: 'Первая продажа', text: 'Продать что-нибудь первому покупателю', decor: 'flowers' },
-  { id: 'robot', title: 'Первый робот', text: 'Настроить правило автозаказа' },
-  { id: 'clean_day', title: 'Без потерь', text: 'День без ушедших ни с чем, от 20 продаж', decor: 'garland' },
-  { id: 'shop', title: 'Магазин', text: 'Перестроить ларёк в магазин', decor: 'awning' },
-  { id: 'chain', title: 'Сеть', text: 'Открыть вторую точку' },
-  { id: 'four', title: 'Сеть района', text: 'Собрать 4 точки', decor: 'neon' },
-  { id: 'rev100k', title: '100 тысяч', text: 'Выручка за всё время 100\u00a0000\u00a0₽' },
-  { id: 'rev1m', title: 'Миллион', text: 'Выручка за всё время 1\u00a0000\u00a0000\u00a0₽', decor: 'flag' },
-  { id: 'wholesale', title: 'Сделка', text: 'Купить партию у оптовика' },
-  { id: 'ad', title: 'Реклама', text: 'Дать объявление в газету' },
-  { id: 'fair', title: 'Ярмарка', text: 'Поставить лоток на ярмарке', decor: 'bench' },
-  { id: 'week', title: 'Чистая неделя', text: 'Выполнить цель недели' },
-  { id: 'stars25', title: '25 звёзд', text: 'Набрать 25 звёзд', decor: 'cat' },
-  { id: 'rival_out', title: 'Улица наша', text: 'Конкурент закрылся после ценовой войны', decor: 'trophy' },
-  { id: 'rival_buy', title: 'Поглощение', text: 'Выкупить точку конкурента' },
-  { id: 'loyal', title: 'Свои покупатели', text: 'Удержать долю конкурента не выше 35% 10 дней' },
-  { id: 'bulk', title: 'Опт', text: 'Перейти на оптовую базу' },
-  { id: 'dc', title: 'Свой склад', text: 'Построить распределительный центр', decor: 'truck' },
-  { id: 'eight', title: 'Сеть города', text: 'Собрать 8 точек', decor: 'balloons' },
-  { id: 'brand', title: 'Своя марка', text: 'Своя марка в трёх категориях' },
-  { id: 'delivery', title: 'Курьеры', text: 'Доставка на дом из пяти точек', decor: 'scooter' },
-  { id: 'premium', title: 'Премиум', text: 'Премиум-ремонт в четырёх точках' },
-  { id: 'city', title: 'Второй город', text: 'Открыть филиал в новом городе', decor: 'flag2' },
-  { id: 'three_cities', title: 'Три города', text: 'Филиалы во всех трёх городах' },
-  { id: 'final', title: 'От ларька до сети', text: 'Пройти все главы', decor: 'fireworks' },
-  { id: 'showcase', title: 'Холодное', text: 'Поставить витрину с напитками или новый холодильник' },
-]
+import { ACHIEVEMENTS, earnedNow } from './achievements'
+import { growthMult } from './growth'
+import { has, treeMult } from './tree'
+export { ACHIEVEMENTS, type AchievementDef } from './achievements'
 
 export function grant(state: GameState, id: string): void {
   const c = state.campaign
@@ -367,21 +337,12 @@ export function grant(state: GameState, id: string): void {
   if (c.achievements[id] || !ACHIEVEMENTS.some((a) => a.id === id)) return
   c.achievements[id] = state.day
   const a = ACHIEVEMENTS.find((x) => x.id === id)
-  if (a) pushMessage(state, 'good', `Достижение «${a.title}»${a.decor ? ': на улице появилось новое украшение' : ''}.`)
+  if (a) pushMessage(state, 'good', `Достижение «${a.title}»${a.decor ? ': на улице появилось новое украшение' : ': новое прозвище в окне «Прогресс»'}.`)
 }
 
 function checkAchievements(state: GameState): void {
-  const c = state.campaign
-  if (state.totals.revenue > 0) grant(state, 'first_sale')
-  if (state.rules.length) grant(state, 'robot')
-  if (state.stage !== 'stall') grant(state, 'shop')
-  if (state.stores.length >= 2) grant(state, 'chain')
-  if (state.stores.length >= 4) grant(state, 'four')
-  if (state.stores.length >= 8) grant(state, 'eight')
-  if (state.totals.revenue >= 100000) grant(state, 'rev100k')
-  if (state.totals.revenue >= 1000000) grant(state, 'rev1m')
-  if (c.stars >= 25) grant(state, 'stars25')
-  for (const d of c.decisions) if (d.choice !== 'skip') grant(state, d.kind)
+  for (const id of earnedNow(state)) grant(state, id)
+  for (const d of state.campaign.decisions) if (d.choice !== 'skip') grant(state, d.kind)
 }
 
 // ───────────────────────── события ─────────────────────────
@@ -395,12 +356,13 @@ function makeEvent(state: GameState): GameEvent | null {
   const kinds: GameEvent['kind'][] = [...streetKinds(state)]
   if (d >= 4 && !state.mods?.oneSupplier) kinds.push('wholesale')
   if (d >= 6) kinds.push('ad')
-  if (d >= 8 && state.stage !== 'chain') kinds.push('fair')
+  if (d >= 8 && (state.stage !== 'chain' || has(state, 'g_fair'))) kinds.push('fair')
   // с главы 4 — события, которые случаются сами, и выбор только в том, как ответить
   if (state.campaign.chapter >= 4) kinds.push(...INCIDENTS, ...INCIDENTS)
   if (state.campaign.cities.length) kinds.push('branch', 'branch')
   if (!kinds.length) return null
   const kind = pick(kinds, hrand(state.seed, d, 31))
+  if (kind === 'inspection' && has(state, 'g_official')) return null
   if (INCIDENTS.includes(kind)) return makeIncident(state, kind)
   if ((STREET_KINDS as readonly string[]).includes(kind)) return makeStreetEvent(state, kind)
   if (kind === 'branch') {
@@ -529,8 +491,9 @@ export function resolveEvent(state: GameState, uid: number, choiceId: string, fo
     message = `Партия у вас на складе: ${PRODUCT_BY_ID[ev.productId!].name} ${ev.qty} шт.`
   } else if (ev.kind === 'ad' && choiceId === 'buy') {
     expense(state, null, 'marketing', cost, 'Реклама в районной газете')
-    addEffect(state, { storeId: '*', products: '*', mult: 1.15, from: state.day + 1, to: state.day + 5, label: 'Реклама: поток +15%' })
-    message = `Объявление выйдет завтра: 5 дней покупателей на 15% больше`
+    const adDays = has(state, 'g_paper') ? 10 : 5
+    addEffect(state, { storeId: '*', products: '*', mult: 1.15, from: state.day + 1, to: state.day + adDays, label: 'Реклама: поток +15%' })
+    message = `Объявление выйдет завтра: ${adDays} дней покупателей на 15% больше`
   } else if (ev.kind === 'fair' && choiceId === 'buy') {
     expense(state, ev.storeId, 'marketing', cost, `Место на ярмарке, день ${ev.target}`)
     const goods = ['water', 'chips', 'gum', 'choco'].filter((id) => availableProducts(state).some((p) => p.id === id))
@@ -547,6 +510,7 @@ export function resolveEvent(state: GameState, uid: number, choiceId: string, fo
   c.events = c.events.filter((e) => e.uid !== uid)
   // «принял предложение» — только сам выбранный вариант, а не вариант по умолчанию и не отказ
   c.decisions.push({ day: state.day, kind: ev.kind, title: ev.title, choice: choiceId, label: choice.label, active: !force && choiceId !== ev.fallback && choiceId !== 'skip' })
+  if (!force && choiceId !== 'skip') c.deeds.decisions++
   if (c.decisions.length > 200) c.decisions.splice(0, c.decisions.length - 200)
   checkAchievements(state)
   return { ok: true, message }
@@ -559,6 +523,9 @@ export function addEffect(state: GameState, e: Effect): void {
 /** Множитель спроса от действующих эффектов. Без эффектов ровно 1 — расчёт спроса не меняется. */
 export function effectMult(state: GameState, storeId: string, productId: ProductId, day: number): number {
   let m = rivalMult(state, storeId, productId, day) * pathMult(state, storeId, productId)
+  const st = state.stores.find((x) => x.id === storeId)
+  if (st?.growth) m *= growthMult(st, day)
+  m *= treeMult(state, storeId, productId, day, weekdayIndex(day))
   for (const e of state.campaign.effects) {
     if (day < e.from || day > e.to) continue
     if (e.storeId !== '*' && e.storeId !== storeId) continue

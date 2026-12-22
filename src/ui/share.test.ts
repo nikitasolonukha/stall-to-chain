@@ -14,7 +14,8 @@ describe('ссылка-вызов: чужие данные проверяютс�
   })
 
   it('имя: без разметки и управляющих символов, не длиннее 16', () => {
-    expect(cleanName('<img src=x onerror=alert(1)>')).toBe('img srcx onerror')
+    expect(cleanName('<img src=x onerror=alert(1)>')).toBe('Друг')
+    expect(cleanName('<b>Вася</b>')).toBe('Вася')
     expect(cleanName('  ')).toBe('Друг')
     expect(cleanName(42)).toBe('Друг')
     expect(cleanName('Аня\u202e\u0000 из 5Б').length).toBeLessThanOrEqual(16)

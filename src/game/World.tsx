@@ -5,6 +5,7 @@ import { availableProducts, capacity, fmt } from '../engine/engine'
 import type { Customer, Delivery, GameState, StoreState } from '../engine/types'
 import { ProductGlyph } from './icons'
 import { regularInQueue } from '../engine/street'
+import { COLORS, levelInfo, OUTFITS, ownedLooks } from '../engine/progress'
 import { hrand } from '../engine/campaign'
 
 export const DAY_START = 8 * 60
@@ -73,7 +74,8 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
   const inTransit = game.deliveries.filter((d) => d.storeId === store.id && d.status === 'in_transit').length
   const visible = waiting.slice(0, 8)
   const more = waiting.length - visible.length
-  const [aw1, aw2] = AWNING[storeIndex % AWNING.length]
+  const pickColor = COLORS[game.campaign.looks?.colors?.[store.id] ?? 'base']
+  const [aw1, aw2] = pickColor?.c1 ? [pickColor.c1, pickColor.c2] : AWNING[storeIndex % AWNING.length]
 
   const bx = isShop ? 250 : 300 // левый край здания
   const bw = isShop ? 460 : 340
@@ -175,12 +177,15 @@ export function World({ game, store, storeIndex, minute, waiting, leaving, hint,
       {isShop ? <ShopBuilding x={bx} w={bw} name={store.name} c1={aw1} c2={aw2} /> : <StallBuilding x={bx} w={bw} c1={aw1} c2={aw2} />}
       <Shelves game={game} store={store} x={bx + (isShop ? 34 : 30)} y={isShop ? 232 : 262} w={bw - (isShop ? 205 : 175)} rows={isShop ? 2 : 1} />
       {/* продавец за прилавком */}
-      <Person x={bx + bw - (isShop ? 70 : 56)} y={isShop ? 385 : 372} look={storeIndex + 2} scale={0.85} apron />
+      <Person x={bx + bw - (isShop ? 70 : 56)} y={isShop ? 385 : 372} look={storeIndex + 2} scale={0.85} apron uniform={OUTFITS[game.campaign.looks?.outfit ?? 'base'] ?? OUTFITS.base} />
       <rect x={bx + 10} y={isShop ? 362 : 352} width={bw - 20} height="22" fill="#8a5a36" stroke="#3b2a1a" strokeWidth="2" />
       <CashRegister x={bx + bw - (isShop ? 150 : 140)} y={isShop ? 330 : 320} />
 
       {/* украшения из коллекции: открываются достижениями, на игру не влияют */}
       <Decor got={game.campaign.achievements} x={bx} w={bw} shop={isShop} lampsOn={lampsOn} />
+      <LevelDecor items={ownedLooks(game).decor} gold={levelInfo(game).level >= 30} x={bx} w={bw} shop={isShop} lampsOn={lampsOn} />
+      <GrowthLook level={store.growth ?? 0} x={bx} w={bw} shop={isShop} lampsOn={lampsOn} />
+      <TreeLook game={game} storeId={store.id} x={bx} w={bw} shop={isShop} lampsOn={lampsOn} />
       {/* следы решений игрока: ящик у входа, столик в день толпы, холодильник Саныча */}
       <StreetProps game={game} storeId={store.id} x={bx} />
 
@@ -666,7 +671,7 @@ function Basket({ items }: { items: Customer['items'] }) {
   )
 }
 
-function Person({ x, y, look, scale = 1, bag, sad, apron, outfit }: { x: number; y: number; look: number; scale?: number; bag?: boolean; sad?: boolean; apron?: boolean; outfit?: { coat: string; hair: string; hat?: boolean } }) {
+function Person({ x, y, look, scale = 1, bag, sad, apron, outfit, uniform }: { x: number; y: number; look: number; scale?: number; bag?: boolean; sad?: boolean; apron?: boolean; outfit?: { coat: string; hair: string; hat?: boolean }; uniform?: { apron: string; stripe?: string; hat?: string; jacket?: boolean } }) {
   const skin = SKIN[look % SKIN.length]
   const shirt = apron ? '#fff4dc' : (outfit?.coat ?? SHIRT[look % SHIRT.length])
   const hair = outfit?.hair ?? HAIR[(look * 3) % HAIR.length]
@@ -678,7 +683,9 @@ function Person({ x, y, look, scale = 1, bag, sad, apron, outfit }: { x: number;
         <rect className="leg r" x="2" y="-34" width="9" height="34" rx="3" fill={pants} />
       </g>
       <rect x="-17" y="-78" width="34" height="48" rx="12" fill={shirt} />
-      {apron && <rect x="-11" y="-66" width="22" height="34" rx="4" fill="#3ca55c" />}
+      {apron && uniform?.jacket && <path d="M-17 -74 l17 22 l17 -22 v40 h-34 z" fill={uniform.apron} />}
+      {apron && !uniform?.jacket && <rect x="-11" y="-66" width="22" height="34" rx="4" fill={uniform?.apron ?? '#3ca55c'} />}
+      {apron && uniform?.stripe && [0, 1, 2].map((i) => <rect key={i} x="-11" y={-60 + i * 10} width="22" height="3" fill={uniform.stripe} stroke="none" />)}
       <rect x="-24" y="-74" width="9" height="32" rx="4.5" fill={shirt} />
       <rect x="15" y="-74" width="9" height="32" rx="4.5" fill={shirt} />
       {bag && <path d="M18 -48 h16 l-2 22 h-12 z" fill="#f2d9a5" />}
@@ -688,6 +695,12 @@ function Person({ x, y, look, scale = 1, bag, sad, apron, outfit }: { x: number;
       <circle cx="6" cy="-95" r="2" fill="#3b2a1a" stroke="none" />
       <path d={sad ? 'M-6 -85 q6 -5 12 0' : 'M-6 -88 q6 6 12 0'} fill="none" strokeWidth="2" />
       {outfit?.hat && <path d="M-20 -104 q20 -26 40 0 z" fill="#c8643a" />}
+      {uniform?.hat && (
+        <>
+          <path d="M-18 -104 q18 -22 36 0 z" fill={uniform.hat} />
+          <path d="M8 -106 l18 2 l-2 4 l-16 -1 z" fill={uniform.hat} />
+        </>
+      )}
     </g>
   )
 }
@@ -761,4 +774,136 @@ function StreetProps({ game, storeId, x }: { game: GameState; storeId: string; x
 function weatherOf(game: GameState): 'sun' | 'rain' | 'heat' {
   if (game.campaign.effects.some((e) => e.label.startsWith('Жара') && e.from <= game.day && e.to >= game.day)) return 'heat'
   return hrand(game.seed, game.day, 90) < 0.15 ? 'rain' : 'sun'
+}
+
+/** Украшения за уровни владельца: герань, велосипед, доска, скворечник, автомат; на 30-м — золотая вывеска */
+function LevelDecor({ items, gold, x, w, shop, lampsOn }: { items: string[]; gold: boolean; x: number; w: number; shop: boolean; lampsOn: boolean }) {
+  const has = (id: string) => items.includes(id)
+  const roof = shop ? 110 : 168
+  return (
+    <g stroke="#3b2a1a" strokeWidth="2.5" strokeLinejoin="round" pointerEvents="none">
+      {has('geranium') && (
+        <g transform={`translate(${x + w + 14} 384)`}>
+          <path d="M-12 0 l3 -20 h18 l3 20 z" fill="#c8643a" />
+          <circle cx="-6" cy="-26" r="6" fill="#e2553e" />
+          <circle cx="5" cy="-30" r="6" fill="#e2553e" />
+          <circle cx="0" cy="-22" r="5" fill="#3ca55c" />
+        </g>
+      )}
+      {has('bike') && (
+        <g transform={`translate(${x + w + 70} 384)`} fill="none" strokeWidth="3">
+          <circle cx="-16" cy="-12" r="11" />
+          <circle cx="16" cy="-12" r="11" />
+          <path d="M-16 -12 l10 -18 h16 l6 18 M-6 -30 l-4 -6 M10 -30 l2 -8 h6" stroke="#2f5d8a" />
+        </g>
+      )}
+      {has('board') && (
+        <g transform={`translate(${x + w + 168} 384)`}>
+          <path d="M-16 0 l6 -46 h20 l6 46" fill="none" />
+          <rect x="-14" y="-44" width="28" height="30" rx="2" fill="#2f3b33" />
+          <path d="M-9 -36 h18 M-9 -29 h12 M-9 -22 h15" stroke="#fff4dc" strokeWidth="1.6" />
+        </g>
+      )}
+      {has('birdhouse') && (
+        <g transform="translate(1110 250)">
+          <rect x="-10" y="-14" width="20" height="20" fill="#c8643a" />
+          <path d="M-14 -14 l14 -12 l14 12 z" fill="#8a5a36" />
+          <circle cx="0" cy="-4" r="4" fill="#3b2a1a" />
+        </g>
+      )}
+      {has('soda') && (
+        <g transform={`translate(${x + w + 120} 384)`}>
+          <rect x="-16" y="-70" width="32" height="70" rx="4" fill="#d8382c" />
+          <rect x="-11" y="-62" width="22" height="26" rx="2" fill={lampsOn ? '#ffe08a' : '#cfe3f5'} />
+          <rect x="-9" y="-28" width="18" height="6" fill="#3b2a1a" />
+        </g>
+      )}
+      {gold && <rect x={x + w / 2 - 70} y={roof - 34} width="140" height="22" rx="8" fill={lampsOn ? '#ffd54a' : '#e0a800'} />}
+    </g>
+  )
+}
+
+/** Как выглядит рост точки: вывеска, витрина, касса, скамейка, фасад */
+function GrowthLook({ level, x, w, shop, lampsOn }: { level: number; x: number; w: number; shop: boolean; lampsOn: boolean }) {
+  if (!level) return null
+  const roof = shop ? 110 : 168
+  const base = shop ? 362 : 352
+  return (
+    <g stroke="#3b2a1a" strokeWidth="2.5" strokeLinejoin="round" pointerEvents="none">
+      {level >= 1 && (
+        <g>
+          <rect x={x + 18} y={roof - 30} width="56" height="22" rx="6" fill={lampsOn ? '#fff1a8' : '#f5b700'} />
+          <circle cx={x + 46} cy={roof - 19} r="5" fill="#e2553e" />
+        </g>
+      )}
+      {level >= 2 && (
+        <g>
+          <rect x={x - 6} y={base - 60} width="14" height="58" fill="#cfe9f5" opacity="0.9" />
+          <rect x={x - 3} y={base - 40} width="8" height="8" fill="#f5b700" strokeWidth="1.5" />
+          <rect x={x - 3} y={base - 24} width="8" height="8" fill="#e2553e" strokeWidth="1.5" />
+        </g>
+      )}
+      {level >= 3 && (
+        <g transform={`translate(${x + w + 2} ${base + 22})`}>
+          <rect x="-8" y="-58" width="16" height="58" rx="3" fill="#5a5a5a" />
+          <rect x="-5" y="-52" width="10" height="12" fill={lampsOn ? '#8fd3ff' : '#b9d6e6'} />
+        </g>
+      )}
+      {level >= 4 && (
+        <g transform={`translate(${x + w + 215} 384)`}>
+          <rect x="-26" y="-20" width="52" height="7" fill="#8a5a36" />
+          <path d="M-20 -13 v13 M20 -13 v13" />
+        </g>
+      )}
+      {level >= 5 && (
+        <g>
+          <rect x={x - 12} y={roof} width="10" height={base - roof + 22} fill="#efe3c8" />
+          <rect x={x + w + 2} y={roof} width="10" height={base - roof - 40} fill="#efe3c8" />
+          {lampsOn && <rect x={x - 12} y={roof - 6} width={w + 24} height="5" fill="#ffe08a" stroke="none" />}
+        </g>
+      )}
+    </g>
+  )
+}
+
+const BRANCH_COLOR: Record<string, string> = { trade: '#e2553e', team: '#3d6ea8', city: '#3ca55c' }
+
+/** Купленные улучшения на улице: вторая касса, «24 часа», листовки акции и ряд значков по веткам на стене */
+function TreeLook({ game, storeId, x, w, shop, lampsOn }: { game: GameState; storeId: string; x: number; w: number; shop: boolean; lampsOn: boolean }) {
+  const t = game.campaign.tree ?? []
+  if (!t.length) return null
+  const base = shop ? 362 : 352
+  const roof = shop ? 110 : 168
+  const night = t.includes('t_night') && game.campaign.night?.includes(storeId)
+  const promo = game.campaign.promos?.find((p) => p.storeId === storeId && p.day === game.day)
+  return (
+    <g stroke="#3b2a1a" strokeWidth="2" strokeLinejoin="round" pointerEvents="none">
+      {t.includes('t_second') && shop && (
+        <g transform={`translate(${x + 40} ${base - 30})`}>
+          <rect x="-14" y="-10" width="28" height="18" rx="3" fill="#5a5a5a" />
+          <rect x="-9" y="-7" width="18" height="7" fill="#b9d6e6" />
+        </g>
+      )}
+      {night && (
+        <g transform={`translate(${x + w - 34} ${roof + 30})`}>
+          <rect x="-18" y="-12" width="36" height="22" rx="5" fill={lampsOn ? '#ff5fa2' : '#7b2ff7'} />
+          <text x="0" y="5" textAnchor="middle" fontSize="13" fontWeight="800" fill="#fff" stroke="none">
+            24
+          </text>
+        </g>
+      )}
+      {promo && (
+        <g transform={`translate(${x - 20} 384)`}>
+          <path d="M-10 0 l4 -40 h12 l4 40" fill="none" />
+          <rect x="-12" y="-58" width="24" height="22" fill="#f5b700" />
+          <path d="M-7 -50 h14 M-7 -44 h9" stroke="#3b2a1a" strokeWidth="1.5" />
+        </g>
+      )}
+      <g transform={`translate(${x + 14} ${base - 6})`}>
+        {t.map((id, i) => (
+          <circle key={id} cx={i * 9} cy="0" r="3.5" fill={BRANCH_COLOR[id.startsWith('t_') ? 'trade' : id.startsWith('c_') ? 'team' : 'city']} strokeWidth="1.2" />
+        ))}
+      </g>
+    </g>
+  )
 }

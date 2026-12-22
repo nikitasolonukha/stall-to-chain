@@ -1,6 +1,7 @@
 // Перевод сохранений старых версий в текущую. Чистая функция без времени и случайности:
 // метку архива для сохранений без неё передаёт вызывающий (store.ts), тесты передают свою.
 
+import { earnedNow } from './achievements'
 import { ACHIEVEMENTS, newCampaign } from './campaign'
 import { startRival } from './rival'
 import { compactOps } from './reports'
@@ -51,6 +52,13 @@ export function migrateSave(saved: GameState, archiveId: string): number {
   s.campaign.days ??= []
   s.campaign.rival ??= null
   s.campaign.regulars ??= {}
+  // уровень владельца (часть 2): решения, принятые до счётчика, засчитываем честно — все, кроме отказа
+  s.campaign.deeds ??= { decisions: s.campaign.decisions.filter((d) => d.choice !== 'skip' && d.active !== false).length, scenes: 0 }
+  if (!s.campaign.looks) {
+    s.campaign.looks = { colors: {}, outfit: 'base', nick: null }
+    // сохранение до уровней и новых достижений: всё, что уже выполнено, засчитываем тихо, днём загрузки
+    for (const id of earnedNow(s)) s.campaign.achievements[id] ??= s.day
+  }
   s.campaign.feature ??= null
   s.campaign.rush ??= null
   // ранние сборки версии 2: глава 4 без конкурента не проходилась бы

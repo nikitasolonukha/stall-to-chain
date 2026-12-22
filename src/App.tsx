@@ -13,6 +13,10 @@ import { DAY_END, DAY_START, WALK_MS, World, type Leaving } from './game/World'
 import { useDialog } from './ui/useDialog'
 import { act, loadGame, newGame, selectSlot, takeOverTab, toast, useGame } from './store'
 import { ChallengeBar, DailyBar, ModeResult, ShareModal } from './ui/ShareUI'
+import { OwnerStrip, ProgressTab } from './ui/ProgressUI'
+import { levelInfo, REWARDS } from './engine/progress'
+import { hintTomorrow } from './engine/tree'
+import { PRODUCT_BY_ID } from './engine/catalog'
 import { MODS } from './ui/CampaignUI'
 import { DAILY_DAYS, dailySeed, decodeChallenge, saveDailyBest, todayKey } from './ui/share'
 import { networkValue } from './engine/regions'
@@ -30,7 +34,7 @@ import { setStorePriceLevel } from './engine/rival'
 import { robotsExtraDay } from './engine/city'
 import { ChapterModal, EventModal, GoalPill, WelcomeModal, chapterProgress } from './ui/CampaignUI'
 
-type WinId = 'stock' | 'auto' | 'ops' | 'report' | 'adapt' | 'growth' | 'sim'
+type WinId = 'stock' | 'auto' | 'ops' | 'report' | 'adapt' | 'growth' | 'sim' | 'progress'
 const DOCK: { id: WinId; label: string; short?: string; icon: UiIconName; title: string }[] = [
   { id: 'stock', label: 'Склад', icon: 'box', title: 'Склад, закупки и цены' },
   { id: 'auto', label: 'Роботы', icon: 'robot', title: 'Роботы: правила автозаказа' },
@@ -42,6 +46,9 @@ const DOCK: { id: WinId; label: string; short?: string; icon: UiIconName; title:
 ]
 
 /** Игровых минут за реальную секунду на скорости ×1: день 8:00–22:00 (840 мин) длится 2 минуты */
+/** Окно «Прогресс» открывается с полосы уровня, а не из дока */
+const PROGRESS_WIN = { id: 'progress' as WinId, label: 'Прогресс', icon: 'star' as UiIconName, title: 'Прогресс владельца' }
+
 const MIN_PER_SEC = 8.4 // день 8:00–22:00 — 100 с на ×1, 50 с на ×2, 25 с на ×4
 /** Сколько игровых минут продавец тратит на одного покупателя */
 const SERVICE_MIN = { stall: 11, shop: 4.5 }
@@ -159,6 +166,7 @@ export default function App() {
   const prevStage = useRef<StageId | null>(null)
   const prevStores = useRef(0)
   const prevStars = useRef<number | null>(null)
+  const prevLevel = useRef<number | null>(null)
   const leaveKey = useRef(1)
 
   useEffect(() => {
@@ -200,6 +208,15 @@ export default function App() {
     prevStores.current = game.stores.length
     if (prevStars.current !== null && game.campaign.stars > prevStars.current) play('star')
     prevStars.current = game.campaign.stars
+    // новый уровень владельца: короткий праздник без окна — игра не останавливается
+    const lv = levelInfo(game).level
+    if (prevLevel.current !== null && lv > prevLevel.current) {
+      const r = REWARDS[lv]
+      play('level')
+      setBurst((b) => b + 1)
+      toast('good', `Уровень ${lv}! ${r.title}. ${r.text}`)
+    }
+    prevLevel.current = lv
   }, [loaded, game.stage, rev])
 
   // Новичку обучение включается само; кто прошёл или пропустил — больше не видит
@@ -395,7 +412,7 @@ export default function App() {
 
   const ticker = game.ops.filter((o) => o.storeId === store.id || o.storeId === null).slice(-4).reverse()
   const storeName = (id: string | null) => (id ? (game.stores.find((s) => s.id === id)?.name ?? id) : 'компания')
-  const winDef = DOCK.find((d) => d.id === win)
+  const winDef = [...DOCK, PROGRESS_WIN].find((d) => d.id === win)
 
   return (
     <div className={`game ${paused ? 'is-paused' : ''}`}>
@@ -479,6 +496,7 @@ export default function App() {
       )}
 
       {/* ───── мир ───── */}
+      <OwnerStrip game={game} onOpen={() => setWin('progress')} />
       {CHALLENGE && <ChallengeBar game={game} ch={CHALLENGE} />}
       {DAILY && <DailyBar game={game} date={DAILY} />}
       {!CHALLENGE && !DAILY && MODS.some((m) => game.mods?.[m.id]) && (
@@ -638,12 +656,13 @@ export default function App() {
           {win === 'report' && <ReportTab game={game} rev={rev} />}
           {win === 'auto' && <AutomationTab key={store.id} game={game} storeId={store.id} />}
           {win === 'adapt' && <AdaptationTab game={game} storeId={store.id} />}
-          {win === 'growth' && <GrowthTab game={game} onStoreOpened={(id) => { setStoreId(id); setWin(null) }} onShare={() => { setWin(null); setShare(true) }} />}
+          {win === 'growth' && <GrowthTab game={game} storeId={store.id} onStoreOpened={(id) => { setStoreId(id); setWin(null) }} onShare={() => { setWin(null); setShare(true) }} />}
           {win === 'sim' && <SimTab game={game} onDone={() => setWin('report')} />}
+          {win === 'progress' && <ProgressTab game={game} />}
         </Modal>
       )}
 
-      {summary && <DaySummaryModal verdict={dayVerdict(game, summary.day)} s={summary} onNext={() => { setSummary(null); setRunning(true) }} onClose={() => setSummary(null)} onReport={() => { setSummary(null); setWin('report') }} onMoney={(t) => { setSummary(null); setWallet(t) }} hasPocket={game.ownerWallet > 0} />}
+      {summary && <DaySummaryModal verdict={dayVerdict(game, summary.day)} hint={hintTomorrow(game, store.id)} s={summary} onNext={() => { setSummary(null); setRunning(true) }} onClose={() => setSummary(null)} onReport={() => { setSummary(null); setWin('report') }} onMoney={(t) => { setSummary(null); setWallet(t) }} hasPocket={game.ownerWallet > 0} />}
       {share && <ShareModal game={game} onClose={() => setShare(false)} />}
       {modeDone && !share && (
         <ModeResult
@@ -821,7 +840,7 @@ function MoneyPopover({ game, tab, onTab, onClose }: { game: GameState; tab: Mon
   )
 }
 
-function DaySummaryModal({ s, verdict, onNext, onClose, onReport, onMoney, hasPocket }: { s: DaySummary; verdict: ReturnType<typeof dayVerdict>; onNext: () => void; onClose: () => void; onReport: () => void; onMoney: (t: MoneyTab) => void; hasPocket: boolean }) {
+function DaySummaryModal({ s, verdict, hint, onNext, onClose, onReport, onMoney, hasPocket }: { s: DaySummary; verdict: ReturnType<typeof dayVerdict>; hint: ReturnType<typeof hintTomorrow>; onNext: () => void; onClose: () => void; onReport: () => void; onMoney: (t: MoneyTab) => void; hasPocket: boolean }) {
   // Escape закрывает итоги, но не запускает новый день: игра остаётся на паузе
   const ref = useDialog<HTMLDivElement>(onClose)
   return (
@@ -869,6 +888,7 @@ function DaySummaryModal({ s, verdict, onNext, onClose, onReport, onMoney, hasPo
               <b>{verdict.helped}</b> {verdict.hurt} <b>{verdict.tomorrow}</b>
             </p>
           )}
+          {hint.length > 0 && <p className="sum-line">Завтра спросят: {hint.map((h) => `${PRODUCT_BY_ID[h.productId].name} ~${h.qty}`).join(', ')}.</p>}
           {s.missedUnits.length > 0 && (
             <p className="sum-line warn">Не хватило: {s.missedUnits.map((m) => `${m.name} ${m.qty} шт.`).join(', ')}. Закажите больше или настройте автозаказ.</p>
           )}

@@ -163,6 +163,7 @@ export function rivalEvening(state: GameState): void {
     const next = Math.round((r.priceIdx + Math.max(-0.05, Math.min(0.05, target - r.priceIdx))) * 100) / 100
     if (next !== r.priceIdx) {
       const slip = next > r.priceIdx && r.share <= WIN_SHARE ? ' Ошибка: покупатели и так уходили — теперь уйдут быстрее.' : ''
+      if (slip) grant(state, 's_slip')
       pushMessage(state, next < r.priceIdx ? 'warn' : 'info', `${q(r.name)} ${next < r.priceIdx ? 'снизил' : 'поднял'} цены: теперь ${Math.round(next * 100)}% от рекомендованных.${slip}`)
       r.priceIdx = next
     }

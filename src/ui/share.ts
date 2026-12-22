@@ -183,7 +183,7 @@ const unb64 = (s: string) => decodeURIComponent(escape(atob(s.replace(/-/g, '+')
 /** Имя из чужой ссылки: только буквы, цифры, пробел и дефис, до 16 знаков */
 export function cleanName(s: unknown): string {
   if (typeof s !== 'string') return 'Друг'
-  const t = s.normalize('NFC').replace(/[^\p{L}\p{N} \-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16)
+  const t = s.normalize('NFC').replace(/<[^>]*>?/g, '').replace(/[^\p{L}\p{N} \-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16)
   return t || 'Друг'
 }
 

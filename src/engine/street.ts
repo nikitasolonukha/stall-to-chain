@@ -3,6 +3,7 @@
 // поэтому путь из рилса (зерно 2026, один робот) не сдвигается.
 // Постоянные покупатели — люди с именами; их просьбы — это выбор между ценой и потоком или деньгами сейчас и потом.
 
+import { has } from './tree'
 import { PRODUCT_BY_ID } from './catalog'
 import { addEffect, hrand, pick } from './campaign'
 import { availableProducts, expense, fmt, priceBounds, setPrice } from './engine'
@@ -215,12 +216,12 @@ export function resolveStreet(state: GameState, ev: GameEvent, choiceId: string,
     addEffect(state, {
       storeId: ev.storeId,
       products: [p],
-      mult: 1.4,
+      mult: has(state, 't_feature') ? 1.6 : 1.4,
       from: d + 1,
-      to: d + 3,
+      to: d + (has(state, 't_feature') ? 5 : 3),
       label: `У входа: ${PRODUCT_BY_ID[p].name}`,
     })
-    state.campaign.feature = { storeId: ev.storeId, productId: p, to: d + 3 }
+    state.campaign.feature = { storeId: ev.storeId, productId: p, to: d + (has(state, 't_feature') ? 5 : 3) }
     return {
       ok: true,
       message: `${PRODUCT_BY_ID[p].name} у входа: с утра 3 дня берут на 40% чаще`,
@@ -262,7 +263,7 @@ export function resolveStreet(state: GameState, ev: GameEvent, choiceId: string,
     addEffect(state, {
       storeId: ev.storeId,
       products: [ask.product],
-      mult: ask.mult,
+      mult: has(state, 't_regulars') ? 1 + (ask.mult - 1) * 1.67 : ask.mult,
       from: d + 1,
       to: d + ask.days,
       label: `${REG[id].name}: ${PRODUCT_BY_ID[ask.product].name.toLowerCase()}`,
@@ -273,7 +274,7 @@ export function resolveStreet(state: GameState, ev: GameEvent, choiceId: string,
     addEffect(state, {
       storeId: ev.storeId,
       products: [ask.product],
-      mult: ask.mult,
+      mult: has(state, 't_regulars') ? 1 + (ask.mult - 1) * 1.67 : ask.mult,
       from: d + 1,
       to: d + ask.days,
       label: `${REG[id].name}: холодильник с водой`,

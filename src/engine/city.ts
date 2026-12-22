@@ -4,6 +4,7 @@
 // зато доставка бесплатная, закупка ещё на 4% дешевле, а оптовая база через РЦ приходит без задержки.
 // Окупается только на большой сети — это и есть решение.
 
+import { has } from './tree'
 import { PRODUCTS } from './catalog'
 import { grant, type Task, weekResult } from './campaign'
 import { availableCash, expense, fmt, pushMessage, recordOp } from './engine'
@@ -38,7 +39,8 @@ export function extraDistrictSlot(state: GameState): boolean {
 
 /** Цена открытия следующей точки: первые четыре — как в версии 1, дальше — городские участки */
 export function storeCost(state: GameState): number {
-  return state.stores.length >= DISTRICT_STORES ? CITY_STORE_COST : 45000
+  const base = state.stores.length >= DISTRICT_STORES ? CITY_STORE_COST : 45000
+  return has(state, 'g_realtor') ? Math.round(base * 0.85) : base
 }
 
 /** Множитель закупочной цены: договор на категорию, оптовая база, РЦ. Без них ровно 1. */
@@ -51,17 +53,19 @@ export function procurementMult(state: GameState, productId: ProductId): number 
   }
   if (c.supplier === 'bulk') m *= BULK_DISCOUNT
   if (c.dc) m *= DC_DISCOUNT
+  // улучшение «Торг с поставщиком»: в день торга заказы на 8% дешевле
+  if (c.haggle === state.day && has(state, 't_haggle')) m *= 0.92
   return m * brandCostMult(state, productId)
 }
 
 /** На сколько дней дольше идёт обычная поставка: оптовая база без РЦ — +1 день */
 export function supplierLead(state: GameState): number {
-  return state.campaign.supplier === 'bulk' && !state.campaign.dc ? 1 : 0
+  return state.campaign.supplier === 'bulk' && !state.campaign.dc && !has(state, 'c_lead') ? 1 : 0
 }
 
 /** Доставка в точку: с РЦ бесплатно */
 export function deliveryFeeFor(state: GameState, _store: StoreState, base: number): number {
-  return state.campaign.dc ? 0 : base
+  return state.campaign.dc ? 0 : has(state, 'c_courier') ? Math.round(base / 2) : base
 }
 
 export function setSupplier(state: GameState, id: SupplierId): ActionResult {

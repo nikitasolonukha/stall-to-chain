@@ -3874,3 +3874,370 @@ button.hud-card:active {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* полоса уровня владельца — всегда на главном экране */
+.owner-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 4px 12px 4px 4px;
+  background: var(--paper);
+  border: var(--border);
+  border-radius: 999px;
+  box-shadow: 0 3px 0 var(--ink);
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.os-level {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #f5b700;
+  border: 2px solid var(--ink);
+  line-height: 1;
+}
+.os-level b {
+  font-size: 17px;
+}
+.os-level small {
+  font-size: 9px;
+  margin-top: -6px;
+}
+.os-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.os-bar {
+  display: block;
+  height: 8px;
+  background: var(--paper-3);
+  border: 2px solid var(--ink);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.os-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #f5b700, #f08a24);
+  transition: width 0.5s;
+}
+.os-bar.big {
+  height: 14px;
+  margin: 6px 0;
+}
+.os-next {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.os-next em {
+  font-style: normal;
+  color: var(--ink-soft);
+}
+
+/* окно «Прогресс» */
+.ptabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.xp-parts {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  font-size: 14px;
+}
+.xp-parts li {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px dashed rgba(59, 42, 26, 0.25);
+}
+.reward-list {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 6px;
+}
+.reward-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 2px solid rgba(59, 42, 26, 0.35);
+  border-radius: 12px;
+  opacity: 0.7;
+}
+.reward-list li.on {
+  opacity: 1;
+  background: #e7f6e9;
+  border-color: var(--ink);
+}
+.reward-list li.next {
+  opacity: 1;
+  background: #fff1c2;
+  border: var(--border);
+}
+.rl-n {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--paper-3);
+  font-weight: 800;
+}
+.rl-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.rl-text small,
+.ach-grid small,
+.ach-near small {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.ach-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.15);
+}
+.ach-badge b {
+  font-size: 18px;
+}
+.ach-near {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 8px;
+  display: grid;
+  gap: 6px;
+}
+.ach-near li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ach-near li span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ach-near em {
+  font-style: normal;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ach-grid {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.ach-grid li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 3px;
+  padding: 8px 6px;
+  border: 2px solid rgba(59, 42, 26, 0.3);
+  border-radius: 12px;
+  opacity: 0.75;
+}
+.ach-grid li.on {
+  opacity: 1;
+  border: var(--border);
+  background: #fffaf0;
+}
+.ach-reward {
+  font-style: normal;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--paper-3);
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  min-width: 74px;
+  background: var(--paper);
+  border: 2px solid rgba(59, 42, 26, 0.35);
+  border-radius: 12px;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.swatch span {
+  width: 54px;
+  height: 22px;
+  border-radius: 6px;
+  border: 2px solid var(--ink);
+}
+.swatch small {
+  font-size: 11.5px;
+}
+.swatch.on {
+  border: var(--border);
+  background: #e7f6e9;
+}
+.swatch:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.rename {
+  display: flex;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.ginput,
+.gselect {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font: inherit;
+  border: var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+}
+.gselect {
+  width: 100%;
+  margin-bottom: 6px;
+}
+.nick-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.growth-steps {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 10px;
+  display: grid;
+  gap: 5px;
+}
+.growth-steps li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  opacity: 0.6;
+}
+.growth-steps li.on {
+  opacity: 1;
+}
+.growth-steps li.on .rl-n {
+  background: #3ca55c;
+  color: #fff;
+}
+.growth-steps li.next {
+  opacity: 1;
+  font-weight: 600;
+}
+.growth-steps li.next .rl-n {
+  background: #f5b700;
+}
+.quest > .os-bar.big {
+  align-self: stretch;
+  width: auto;
+  flex: none;
+}
+.swatches .swatch {
+  flex: none;
+  height: auto;
+  min-height: 58px;
+  justify-content: flex-start;
+}
+.swatches .swatch > span:first-child {
+  display: block;
+  flex: none;
+  width: 54px;
+  height: 22px;
+}
+
+/* дерево улучшений */
+.tree-branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  align-self: stretch;
+}
+.tree-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tree-node {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: 0 3px 0 var(--ink);
+  cursor: pointer;
+}
+.tree-node b {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 14px;
+}
+.tree-node em {
+  font-style: normal;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+.tree-node small {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+.tree-node.on {
+  background: #e7f6e9;
+}
+.tree-node:disabled:not(.on) {
+  opacity: 0.55;
+  cursor: default;
+}
+.tree-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: stretch;
+}
