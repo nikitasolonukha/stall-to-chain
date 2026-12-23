@@ -54,7 +54,7 @@ export const SCENES: Scene[] = [
     id: 's1_start',
     ch: 1,
     title: 'Бабушкин ларёк',
-    when: (s) => s.day >= 2,
+    when: () => true,
     lines: [
       { who: 'zina', text: '«Ты от Нины? Глаза её. Она тут тридцать лет торговала и ни разу не обсчитала».' },
       { who: 'hero', text: '«Хочу, чтобы её ларёк стал сетью. Ну, или хотя бы не закрылся».' },
@@ -74,6 +74,47 @@ export const SCENES: Scene[] = [
       { who: 'valya', text: '«Молоко свежее? В прошлый раз было вчерашнее. Шучу. Его тогда вообще не было».' },
       { who: 'hero', text: '«Сегодня есть. И завтра будет».' },
       { who: 'valya', text: '«Посмотрим. Я тут каждый день. Я всё вижу».' },
+    ],
+  },
+  {
+    id: 's1_gosha',
+    ch: 1,
+    title: 'Накладная',
+    when: (s) => s.day >= 2,
+    lines: [
+      { who: 'gosha', text: '«Гоша, развожу товар. Распишись тут. И тут. И вот тут, на всякий случай».' },
+      { who: 'hero', text: '«А это что за графа: "настроение получателя"?»' },
+      { who: 'gosha', text: '«Для статистики. Пиши "отличное", у нас план».' },
+    ],
+    options: [
+      { id: 'a', label: 'Пишу «отличное»', rel: { gosha: 1 }, reply: { who: 'gosha', text: '«Вот это клиент! Тебе молоко первым буду возить».' } },
+      { id: 'b', label: 'Пишу «посмотрим»', rel: {}, reply: { who: 'gosha', text: '«"Посмотрим". Красиво. Так и передам начальству».' } },
+    ],
+  },
+  {
+    id: 's1_zina',
+    ch: 1,
+    title: 'Совет со скамейки',
+    when: (s) => s.day >= 5,
+    lines: [
+      { who: 'zina', text: '«Видела, как ты закупаешь. Хлеба много, воды мало. Жарко же будет».' },
+      { who: 'hero', text: '«Вы следите за моими накладными?»' },
+      { who: 'zina', text: '«Я слежу за всей улицей. Привычка с гастронома».' },
+    ],
+    options: [
+      { id: 'a', label: 'Спасибо, учту', rel: { zina: 1 }, reply: { who: 'zina', text: '«Учти. И зонтик купи. Я не про товар, я про тебя».' } },
+      { id: 'b', label: 'Посчитаю по-своему', rel: { zina: -1 }, reply: { who: 'zina', text: '«Считай. Нина тоже считала. Потом всё равно спрашивала меня».' } },
+    ],
+  },
+  {
+    id: 's1_valya2',
+    ch: 1,
+    title: 'Сдача',
+    when: (s) => s.day >= 8 && !!s.campaign.story?.seen.s1_valya,
+    lines: [
+      { who: 'valya', text: '«Вчера сдачи на рубль больше вышло. Вот, возвращаю».' },
+      { who: 'hero', text: '«Спасибо, баба Валя. Честно — даже не видно было».' },
+      { who: 'valya', text: '«Я заметила. Я всё замечаю. Особенно цены на гречку».' },
     ],
   },
   {
@@ -365,7 +406,7 @@ export function endingOf(s: GameState): { id: EndingId; why: string[] } {
 export function storyDue(s: GameState): Scene | 'ending' | null {
   const st = s.campaign.story
   if (!st) return null
-  if (st.lastDay === s.day) return null
+  if (st.lastDay === s.day && s.day > 0) return null
   const ch = s.campaign.chapter
   if (ch > LAST_CHAPTER) return st.seen.ending ? null : 'ending'
   return SCENES.find((x) => x.ch === ch && !st.seen[x.id] && x.when(s)) ?? null

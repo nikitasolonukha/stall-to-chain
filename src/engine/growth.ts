@@ -94,7 +94,9 @@ export function setOutfit(state: GameState, outfit: string): ActionResult {
 
 /** Прозвище: за уровень (id) или за достижение (a:id) */
 export function setNick(state: GameState, nick: string | null): ActionResult {
-  if (nick !== null && !ownedLooks(state).nicks.includes(nick) && !(nick.startsWith('a:') && state.campaign.achievements[nick.slice(2)])) return { ok: false, error: 'Это прозвище ещё не получено' }
+  const achId = nick?.startsWith('a:') ? nick.slice(2) : null
+  const hasAch = !!achId && !!(state.campaign.achievements[achId] || state.legacy?.achievements[achId])
+  if (nick !== null && !ownedLooks(state).nicks.includes(nick) && !hasAch) return { ok: false, error: 'Это прозвище ещё не получено' }
   state.campaign.looks.nick = nick
   return { ok: true }
 }

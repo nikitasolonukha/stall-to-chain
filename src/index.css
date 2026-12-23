@@ -4342,3 +4342,48 @@ button.hud-card:active {
 .story-past .say {
   margin-top: 6px;
 }
+
+.album-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  align-self: stretch;
+}
+.album-grid li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+  padding: 6px 4px;
+  border: 2px solid rgba(59, 42, 26, 0.25);
+  border-radius: 12px;
+  opacity: 0.7;
+}
+.album-grid li.on {
+  opacity: 1;
+  border-color: var(--ink);
+  background: #fffaf0;
+}
+.album-grid small {
+  font-size: 11.5px;
+}
+
+.big-goal {
+  font-size: 0.72em;
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.level-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

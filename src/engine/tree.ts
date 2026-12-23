@@ -140,7 +140,7 @@ export function treeMult(state: GameState, storeId: string, productId: ProductId
 
 /** «Подсказка на завтра»: сколько завтра спросят трёх главных товаров точки (ожидание, без случайности) */
 export function hintTomorrow(state: GameState, storeId: string): { productId: ProductId; qty: number }[] {
-  if (!has(state, 't_hint')) return []
+  if (!has(state, 't_hint') && !state.mods?.plus) return []
   const st = getStore(state, storeId)
   const traffic = storeTraffic(state, st)
   return availableProducts(state)

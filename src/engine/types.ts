@@ -205,10 +205,22 @@ export interface GameMods {
   rent?: boolean
   oneSupplier?: boolean
   noRobots?: boolean
+  /** новая игра+: «Бабушкина тетрадь» — подсказка на завтра с первого дня */
+  plus?: boolean
+}
+
+/** Что переходит из прошлой игры в новую игру+ */
+export interface Legacy {
+  runs: number
+  achievements: Record<string, number>
+  album: { people: string[]; goods: string[]; decor: string[]; events: string[] }
+  looks: { colors: string[]; outfits: string[]; decor: string[]; nicks: string[] }
+  endings: string[]
 }
 
 export interface GameState {
   mods?: GameMods
+  legacy?: Legacy
   /** 1 — версия 1 (без глав), 2 — с главами и событиями; старые сохранения переводятся в loadSave */
   schema: 2
   seed: number

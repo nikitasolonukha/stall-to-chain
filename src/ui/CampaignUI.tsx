@@ -14,6 +14,7 @@ import { availableCash, fmt } from '../engine/engine'
 import type { GameEvent, GameMods, GameState, Goal, PathId, SupplierId } from '../engine/types'
 import { UiIcon } from '../game/icons'
 import { act, newGame } from '../store'
+import { legacyOf } from '../engine/album'
 import { num, rub } from './format'
 import { useDialog } from './useDialog'
 
@@ -144,22 +145,40 @@ function Finale({ game }: { game: GameState }) {
         Путь: {f.path ? PATHS[f.path].title : '—'}. Решений по событиям: {f.decisions}. Дальше — свободная игра: цели недели, события и рекорды остаются. Другой путь в главе 6 — повод начать
         заново.
       </span>
-      <SecondRun />
+      <SecondRun game={game} />
     </div>
   )
 }
 
-export const MODS: { id: keyof GameMods; title: string; text: string }[] = [
+export const MODS: { id: Exclude<keyof GameMods, 'plus'>; title: string; text: string }[] = [
   { id: 'rent', title: 'Дорогая аренда', text: 'аренда всех точек в полтора раза выше — каждая точка должна окупаться' },
   { id: 'oneSupplier', title: 'Один поставщик', text: 'ни оптовика, ни распределительного центра, ни оптовых предложений' },
   { id: 'noRobots', title: 'Без роботов', text: 'все заказы — руками, автозаказ не включить' },
 ]
 
 /** Второе прохождение с одним условием на выбор */
-function SecondRun() {
-  const [pick, setPick] = useState<keyof GameMods | null>(null)
+function SecondRun({ game }: { game: GameState }) {
+  const [pick, setPick] = useState<Exclude<keyof GameMods, 'plus'> | null>(null)
+  const [sure, setSure] = useState(false)
   return (
     <div className="second-run">
+      <b>Новая игра+</b>
+      <span className="small">Альбом, достижения, цвета, наряды и прозвища остаются. Особенность — «Бабушкина тетрадь»: подсказка, что купят завтра, с первого дня.</span>
+      {sure ? (
+        <div className="row">
+          <button className="gbtn red" onClick={() => void newGame(undefined, { plus: true }, legacyOf(game))}>
+            Да, начать заново
+          </button>
+          <button className="gbtn" onClick={() => setSure(false)}>
+            Остаться
+          </button>
+        </div>
+      ) : (
+        <button className="gbtn green" onClick={() => setSure(true)}>
+          Новая игра+…
+        </button>
+      )}
+      {sure && <span className="small">Деньги и точки этой игры закончатся. Сохранение перезапишется.</span>}
       <b>Второе прохождение с условием</b>
       <div className="second-run-list" role="radiogroup" aria-label="Условие второго прохождения">
         {MODS.map((m) => (
@@ -171,7 +190,7 @@ function SecondRun() {
       {pick && (
         <>
           <span className="small">{MODS.find((m) => m.id === pick)!.text}. Текущая игра заменится новой.</span>
-          <button className="gbtn red" onClick={() => void newGame(undefined, { [pick]: true })}>
+          <button className="gbtn red" onClick={() => void newGame(undefined, { [pick]: true }, legacyOf(game))}>
             Начать заново: {MODS.find((m) => m.id === pick)!.title.toLowerCase()}
           </button>
         </>

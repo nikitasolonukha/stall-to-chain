@@ -241,13 +241,14 @@ export function act(fn: (g: GameState) => ActionResult | void, opts: { quiet?: b
   return res
 }
 
-export async function newGame(seed?: number, mods?: GameState['mods']) {
+export async function newGame(seed?: number, mods?: GameState['mods'], legacy?: GameState['legacy']) {
   await del(KEY).catch(() => undefined)
   await clearArchive(SLOT_PREFIX[slot]).catch(() => undefined)
   localStorage.removeItem(PENDING_KEY)
   savedLastId = 0
   const game = createGame(seed ?? (Date.now() % 1_000_000_000))
   if (mods) game.mods = mods
+  if (legacy) game.legacy = legacy
   game.archiveId = freshId(game)
   emit({ game, rev: snap.rev + 1 })
   scheduleSave()

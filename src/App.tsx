@@ -48,6 +48,16 @@ const DOCK: { id: WinId; label: string; short?: string; icon: UiIconName; title:
 ]
 
 /** Игровых минут за реальную секунду на скорости ×1: день 8:00–22:00 (840 мин) длится 2 минуты */
+/** Большая цель — всегда видна рядом с этапом: цель дня — на пару минут, глава — на сессию */
+function bigGoal(g: GameState): string {
+  const ch = g.campaign.chapter
+  if (ch > 7) return g.mods?.plus ? 'новая игра+' : 'свободная игра'
+  if (ch <= 3) return 'сеть района'
+  if (ch <= 5) return 'сеть города'
+  if (ch === 6) return 'свой путь'
+  return 'три города'
+}
+
 /** Окно «Прогресс» открывается с полосы уровня, а не из дока */
 const PROGRESS_WIN = { id: 'progress' as WinId, label: 'Прогресс', icon: 'star' as UiIconName, title: 'Прогресс владельца' }
 
@@ -324,8 +334,9 @@ export default function App() {
   const chapterDone = game.campaign.justFinished[0] ?? null
   const showChapter = calm && !showEvent && chapterDone !== null
   // сцена сюжета — когда нет события и окна главы; в испытании дня сюжета нет
-  const scene = loaded && !DAILY ? storyDue(game) : null
-  const showStory = calm && !showEvent && !showChapter && !!scene
+  // сцена — в середине дня: утром решение по событию, днём разговор, вечером итоги
+  const scene = loaded && !DAILY && (minute >= 14 * 60 || (game.campaign.story?.lastDay ?? 0) < game.day - 2) ? storyDue(game) : null
+  const showStory = calm && !showEvent && !showChapter && !tutStep && !!scene
   // любое окно, включая копилку, ставит день на паузу: деньги считают спокойно, касса не меняется под руками
   const paused = !running || win !== null || wallet !== null || summary !== null || levelUp !== null || !!tutStep?.pause || tutFreeze || welcome || showEvent || showChapter || showStory || !!modeDone || share || !!(DAILY && game.day > DAILY_DAYS)
   useEffect(() => {
@@ -426,7 +437,9 @@ export default function App() {
         <button className={`hud-card level ${progress.ready ? 'ready' : ''}`} onClick={() => setWin('growth')} title="Развитие бизнеса" data-tut="level">
           <UiIcon name="store" size={30} />
           <span className="level-text">
-            <span className="level-name">{STAGE_INFO[game.stage].title}</span>
+            <span className="level-row">
+              <span className="level-name">{STAGE_INFO[game.stage].title}</span> <small className="big-goal">→ {bigGoal(game)}</small>
+            </span>
             <span className="level-bar">
               <span style={{ width: `${progress.ready ? 100 : chapter.pct}%` }} />
             </span>

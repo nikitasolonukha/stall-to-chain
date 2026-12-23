@@ -139,7 +139,7 @@ export function StoryPanel({ game }: { game: GameState }) {
           ))}
         </section>
       )}
-      {st.order.length === 0 && <p className="small muted">Первая встреча — на второй день.</p>}
+      {st.order.length === 0 && <p className="small muted">Первая встреча — в первый же день, после обеда.</p>}
       {[...st.order].reverse().map((id) => {
         const sc = SCENE_BY_ID[id]
         if (!sc) return null

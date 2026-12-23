@@ -548,8 +548,8 @@ export function campaignMorning(state: GameState): void {
   if (weekdayIndex(state.day) === 0) c.weekly = makeWeekly(state)
   if (state.day >= c.nextEventDay && !c.events.length) {
     const ev = makeEvent(state)
-    // глава 1 — первую неделю решение каждый день, потом раз в день-два; главы 2–3 — раз в 3–4 дня, дальше раз в 5–7
-    const gap = c.chapter === 1 ? (state.day < 7 ? [1, 1] : [1, 2]) : c.chapter <= 3 ? [3, 4] : [5, 7]
+    // глава 1 — первую неделю решение каждый день, потом раз в день-два; дальше раз в 3–4 дня, чтобы пауза без решения не тянулась дольше 4 минут
+    const gap = c.chapter === 1 ? (state.day < 7 ? [1, 1] : [1, 2]) : [3, 4]
     c.nextEventDay = state.day + gap[0] + Math.floor(hrand(state.seed, state.day, 34) * (gap[1] - gap[0] + 1))
     if (ev) {
       c.events.push(ev)

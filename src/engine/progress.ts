@@ -161,6 +161,13 @@ export function ownedLooks(state: GameState): { colors: string[]; outfits: strin
     if (r.kind === 'decor') decor.push(r.id)
     if (r.kind === 'nick') nicks.push(r.id)
   }
+  // новая игра+: внешний вид прошлой игры остаётся
+  const leg = state.legacy?.looks
+  const add = (to: string[], from?: string[]) => from?.forEach((x) => !to.includes(x) && to.push(x))
+  add(colors, leg?.colors)
+  add(outfits, leg?.outfits)
+  add(decor, leg?.decor)
+  add(nicks, leg?.nicks)
   return { colors, outfits, decor, nicks }
 }
 
@@ -168,7 +175,7 @@ export function ownedLooks(state: GameState): { colors: string[]; outfits: strin
 export function ownerNick(state: GameState): string | null {
   const own = ownedLooks(state).nicks
   const pick = state.campaign.looks?.nick
-  if (pick?.startsWith('a:') && state.campaign.achievements[pick.slice(2)]) return ACH_BY_ID[pick.slice(2)]?.title ?? null
+  if (pick?.startsWith('a:') && (state.campaign.achievements[pick.slice(2)] || state.legacy?.achievements[pick.slice(2)])) return ACH_BY_ID[pick.slice(2)]?.title ?? null
   if (pick && own.includes(pick)) return NICKS[pick]
   return own.length ? NICKS[own[own.length - 1]] : null
 }

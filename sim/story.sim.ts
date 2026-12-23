@@ -14,6 +14,8 @@ it('все сцены проходимы, концовок больше одно
     for (const s of SEEDS) {
       const r = new Run(s)
       BOTS.find((b) => b.name === name)!.play(r, 450)
+      // боты останавливаются на финале; концовка — следующим днём, как у игрока
+      for (let i = 0; i < 3 && !r.g.campaign.story?.ending; i++) r.liveDay(2)
       for (const id of r.scenes) seen.set(id, (seen.get(id) ?? 0) + 1)
       const e = r.g.campaign.story?.ending ?? 'нет'
       endings[e] = (endings[e] ?? 0) + 1

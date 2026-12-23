@@ -1,4 +1,9 @@
+import type React from 'react'
 import { useState } from 'react'
+import { ALBUM_DECOR, ALBUM_EVENTS, ALBUM_PEOPLE, albumCount, albumOf, albumTotal } from '../engine/album'
+import { PRODUCTS } from '../engine/catalog'
+import { ENDINGS } from '../engine/story'
+import { Face, type FaceId } from '../game/Face'
 import { ACHIEVEMENTS, nearest, type AchievementDef } from '../engine/achievements'
 import { GROWTH, growStore, nextGrowth, renameStore, setNick, setOutfit, setStoreColor } from '../engine/growth'
 import { availableCash, availableProducts } from '../engine/engine'
@@ -43,7 +48,7 @@ export function AchBadge({ a, got, size = 40 }: { a: AchievementDef; got: boolea
   )
 }
 
-type Tab = 'level' | 'ach' | 'story' | 'look'
+type Tab = 'level' | 'ach' | 'story' | 'album' | 'look'
 
 /** Окно «Прогресс»: уровень и награды, достижения, внешний вид */
 export function ProgressTab({ game }: { game: GameState }) {
@@ -56,6 +61,7 @@ export function ProgressTab({ game }: { game: GameState }) {
             ['level', 'Уровень'],
             ['ach', 'Достижения'],
             ['story', 'История'],
+            ['album', 'Альбом'],
             ['look', 'Свой стиль'],
           ] as [Tab, string][]
         ).map(([id, label]) => (
@@ -67,6 +73,7 @@ export function ProgressTab({ game }: { game: GameState }) {
       {tab === 'level' && <LevelPanel game={game} />}
       {tab === 'ach' && <AchPanel game={game} />}
       {tab === 'story' && <StoryPanel game={game} />}
+      {tab === 'album' && <AlbumPanel game={game} />}
       {tab === 'look' && <LookPanel game={game} />}
     </div>
   )
@@ -119,7 +126,8 @@ function LevelPanel({ game }: { game: GameState }) {
 }
 
 function AchPanel({ game }: { game: GameState }) {
-  const got = game.campaign.achievements
+  const now = game.campaign.achievements
+  const got: Record<string, number> = { ...(game.legacy?.achievements ?? {}), ...now }
   const n = ACHIEVEMENTS.filter((a) => got[a.id]).length
   const near = nearest(game)
   return (
@@ -160,7 +168,7 @@ function AchPanel({ game }: { game: GameState }) {
             <li key={a.id} className={on ? 'on' : ''}>
               <AchBadge a={a} got={on} />
               <b>{hidden ? 'Секрет' : a.title}</b>
-              <small>{hidden ? 'Узнаете, когда получите' : on ? `${a.text}. День ${got[a.id]}` : a.text}</small>
+              <small>{hidden ? 'Узнаете, когда получите' : on ? `${a.text}. ${now[a.id] ? `День ${now[a.id]}` : 'Из прошлой игры'}` : a.text}</small>
               {!hidden && <em className="ach-reward">{a.decor ? 'украшение улицы' : 'прозвище'}</em>}
             </li>
           )
@@ -176,7 +184,7 @@ function LookPanel({ game }: { game: GameState }) {
   const [storeId, setStoreId] = useState(game.stores[0].id)
   const store = game.stores.find((s) => s.id === storeId) ?? game.stores[0]
   const [name, setName] = useState('')
-  const achNicks = ACHIEVEMENTS.filter((a) => game.campaign.achievements[a.id] && !a.decor)
+  const achNicks = ACHIEVEMENTS.filter((a) => (game.campaign.achievements[a.id] || game.legacy?.achievements[a.id]) && !a.decor)
   return (
     <>
       <section className="quest">
@@ -367,5 +375,41 @@ export function TreeSection({ game, storeId }: { game: GameState; storeId: strin
         </button>
       )}
     </section>
+  )
+}
+
+/** Альбом: открывается на 12-м уровне; в новой игре+ — сразу, он общий для всех игр */
+function AlbumPanel({ game }: { game: GameState }) {
+  if (!unlocked(game, 'album') && !game.legacy) return <p className="small">Альбом откроется на 12-м уровне владельца. В нём — люди, товары, украшения и события, которые вы встретили.</p>
+  const a = albumOf(game)
+  const group = (title: string, items: { id: string; title: string; icon: React.ReactNode }[], have: string[]) => (
+    <section className="quest">
+      <h3 className="sec-title">
+        {title}: {have.length} из {items.length}
+      </h3>
+      <ul className="album-grid">
+        {items.map((it) => {
+          const on = have.includes(it.id)
+          return (
+            <li key={it.id} className={on ? 'on' : ''}>
+              {on ? it.icon : <span className="face-lock">?</span>}
+              <small>{on ? it.title : 'не встречено'}</small>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+  return (
+    <>
+      <p className="small">
+        Собрано {albumCount(game)} из {albumTotal()}. Альбом переходит в новую игру+.
+        {game.legacy ? ` Игр пройдено: ${game.legacy.runs}. Концовки: ${game.legacy.endings.length ? game.legacy.endings.map((e) => `«${ENDINGS[e as keyof typeof ENDINGS]?.title ?? e}»`).join(', ') : 'нет'}.` : ''}
+      </p>
+      {group('Люди', ALBUM_PEOPLE.map((p) => ({ id: p.id, title: p.name, icon: <Face who={(p.face as FaceId) ?? 'hero'} size={40} /> })), a.people)}
+      {group('Товары', PRODUCTS.map((p) => ({ id: p.id, title: p.name, icon: <ProductIcon id={p.id} size={36} /> })), a.goods)}
+      {group('Украшения', ALBUM_DECOR.map((d) => ({ id: d.id, title: d.title, icon: <UiIcon name="star" size={30} /> })), a.decor)}
+      {group('События', ALBUM_EVENTS.map((e) => ({ id: e.id, title: e.title, icon: <UiIcon name="flag" size={30} /> })), a.events)}
+    </>
   )
 }

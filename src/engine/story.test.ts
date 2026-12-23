@@ -48,7 +48,6 @@ describe('сюжет', () => {
 
   it('одна сцена в день; пропуск не даёт опыта и не меняет отношений; повтор не засчитывается', () => {
     const g = createGame(4)
-    g.day = 2
     const sc = storyDue(g)
     expect(sc && sc !== 'ending' && sc.id).toBe('s1_start')
     playScene(g, 's1_start', 'skip')

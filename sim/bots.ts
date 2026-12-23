@@ -79,7 +79,10 @@ export class Run {
   }
   /** прожить день вживую на скорости */
   liveDay(speed: number) {
-    this.sec += T.day[speed]
+    // сцена сюжета приходит в середине дня, как в игре
+    this.sec += T.day[speed] / 2
+    this.story()
+    this.sec += T.day[speed] / 2
     endDay(this.g, 'player')
     this.after()
   }
@@ -99,6 +102,7 @@ export class Run {
     const r = simulateDays(this.g, n, { stops: true })
     if (!r.ok) this.stuck = true
     this.after()
+    this.story()
   }
   /** Стоимость сети на 120-й день — по ней сравниваем стратегии между собой */
   value120: number | null = null
@@ -118,7 +122,6 @@ export class Run {
     if (this.g.campaign.chapter > 5) this.mark('глава 5')
     if (this.g.campaign.chapter > 6) this.mark('глава 6')
     if (this.g.campaign.chapter > 7) this.mark('финал')
-    this.story()
   }
   /** Сцены сюжета, как у игрока: одна в игровой день, выбор — по зерну; каждая сцена — одно решение */
   scenes: string[] = []
