@@ -20,7 +20,7 @@ import {
   weekdayIndex,
   WEEKDAYS,
 } from './engine'
-import { cityEvening, cityTasks } from './city'
+import { cityEvening, cityTasks, deliveryFeeFor } from './city'
 import { pathEvening, pathMult, pathTasks } from './path'
 import { CITIES, regionsEvening, regionsRecords, regionTasks } from './regions'
 import { INCIDENTS, incidentsEvening, makeIncident, resolveIncident } from './incidents'
@@ -396,7 +396,8 @@ function makeEvent(state: GameState): GameEvent | null {
     const room = storeRoom(state, store, p.id)
     const qty = Math.min(room, Math.max(20, roundUp(forecastOf(state, store.id, p.id).value * 4, 10)))
     const price = Math.round(unitCost(state, p.id) * 0.65)
-    const fee = KIND_CONFIG[store.kind].deliveryFee
+    // та же доставка, что спишется при заказе: с РЦ бесплатно, со «Своим водителем» вдвое дешевле
+    const fee = deliveryFeeFor(state, store, KIND_CONFIG[store.kind].deliveryFee)
     return {
       uid,
       kind,

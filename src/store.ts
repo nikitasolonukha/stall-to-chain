@@ -109,8 +109,11 @@ export function useGame(): Snapshot {
 
 export async function loadGame(skipAnnounce = false): Promise<void> {
   if (!skipAnnounce) await announceTab()
+  // нечитаемое сохранение не затираем молча: копия ложится под отдельный ключ
+  let unreadable: unknown = undefined
   try {
     let saved = (await get(KEY)) as GameState | undefined
+    if (saved !== undefined && saved !== null && !isSave(saved)) unreadable = saved
     try {
       const raw = localStorage.getItem(PENDING_KEY)
       if (raw) {
@@ -125,8 +128,10 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
     if (isSave(saved)) {
       // сохранения старых версий: недостающие поля и главы; огромный журнал сразу сворачивается, чеки уходят в архив
       const wasOld = saved.schema !== SAVE_SCHEMA
+      unreadable = structuredClone(saved)
       const moved = migrateSave(saved, freshId(saved)) || (wasOld ? 1 : 0)
       savedLastId = lastOpId(saved)
+      unreadable = undefined
       emit({ game: saved, rev: snap.rev + 1, loaded: true, saveState: 'saved' })
       if (moved || saved.pendingArchive.length) scheduleSave(true)
       void pruneArchive(saved.archiveId).catch((e) => console.error('Архив чеков: не удалось убрать старые игры', e))
@@ -134,10 +139,14 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
     }
   } catch (e) {
     console.error('Не удалось прочитать сохранение', e)
-    toast('bad', 'Сохранение не прочиталось, начата новая игра')
   }
-  // сохранения нет — архив чеков от прошлых игр этой ячейки больше не нужен
-  void clearArchive(SLOT_PREFIX[slot]).catch(() => undefined)
+  if (unreadable !== undefined) {
+    await set(`${KEY}:unreadable`, unreadable).catch(() => undefined)
+    toast('bad', 'Сохранение не прочиталось. Его копия отложена, начата новая игра')
+  } else {
+    // сохранения нет — архив чеков от прошлых игр этой ячейки больше не нужен
+    void clearArchive(SLOT_PREFIX[slot]).catch(() => undefined)
+  }
   if (wantSeed !== null || wantMods) {
     const g = createGame(wantSeed ?? snap.game.seed)
     if (wantMods) g.mods = wantMods

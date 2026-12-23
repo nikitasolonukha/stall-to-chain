@@ -75,8 +75,9 @@ export function launchBrand(state: GameState, category: string): ActionResult {
   return { ok: true, message: `Марка в категории «${category.toLowerCase()}» на полках со следующей закупки` }
 }
 
-export function raiseQuality(state: GameState): ActionResult {
+export function raiseQuality(state: GameState, level?: number): ActionResult {
   const c = state.campaign
+  if (level !== undefined && c.quality + 1 !== level) return { ok: false, error: 'Этот уровень уже куплен' }
   if (c.path !== 'brand' || !c.brands.length) return { ok: false, error: 'Сначала запустите свою марку' }
   if (c.quality >= BRAND_DEMAND.length - 1) return { ok: false, error: 'Качество уже лучшее' }
   const err = pay(state, null, BRAND_QUALITY_COST, `Контроль качества своей марки, уровень ${c.quality + 1}`)

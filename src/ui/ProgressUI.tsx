@@ -287,7 +287,7 @@ export function StoreGrowthSection({ game, storeId }: { game: GameState; storeId
         ))}
       </ol>
       {next ? (
-        <button className="gbtn green" disabled={availableCash(game) < next.cost} onClick={() => act((g) => growStore(g, store.id))}>
+        <button className="gbtn green" disabled={availableCash(game) < next.cost} onClick={() => act((g) => growStore(g, store.id, next.n))}>
           {next.title} за {num(next.cost)} ₽
         </button>
       ) : (
@@ -369,11 +369,7 @@ export function TreeSection({ game, storeId }: { game: GameState; storeId: strin
           )}
         </div>
       )}
-      {(game.campaign.tree?.length ?? 0) > 0 && (
-        <button className="gbtn small red" onClick={() => act((g) => respec(g))}>
-          Сбросить улучшения за {num(RESPEC_COST)} ₽
-        </button>
-      )}
+      {(game.campaign.tree?.length ?? 0) > 0 && <Respec />}
     </section>
   )
 }
@@ -411,5 +407,24 @@ function AlbumPanel({ game }: { game: GameState }) {
       {group('Украшения', ALBUM_DECOR.map((d) => ({ id: d.id, title: d.title, icon: <UiIcon name="star" size={30} /> })), a.decor)}
       {group('События', ALBUM_EVENTS.map((e) => ({ id: e.id, title: e.title, icon: <UiIcon name="flag" size={30} /> })), a.events)}
     </>
+  )
+}
+
+/** Сброс дерева стоит денег — второй шаг подтверждения, чтобы не сбросить случайным касанием */
+function Respec() {
+  const [sure, setSure] = useState(false)
+  return sure ? (
+    <div className="row">
+      <button className="gbtn small red" onClick={() => { act((g) => respec(g)); setSure(false) }}>
+        Да, сбросить за {num(RESPEC_COST)} ₽
+      </button>
+      <button className="gbtn small" onClick={() => setSure(false)}>
+        Оставить
+      </button>
+    </div>
+  ) : (
+    <button className="gbtn small" onClick={() => setSure(true)}>
+      Сбросить улучшения…
+    </button>
   )
 }

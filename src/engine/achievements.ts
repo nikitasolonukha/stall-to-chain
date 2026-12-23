@@ -146,7 +146,8 @@ export function nearest(s: GameState, n = 3): { a: AchievementDef; cur: number; 
       const [cur, target] = a.progress!(s)
       return { a, cur: Math.min(cur, target), target }
     })
-    .filter((x) => x.cur > 0)
+    // 1 из 1 без награды — это упущенное (магазин после 15-го дня), а не «почти готово»
+    .filter((x) => x.cur > 0 && x.cur < x.target)
     .sort((x, y) => y.cur / y.target - x.cur / x.target)
     .slice(0, n)
 }

@@ -57,9 +57,28 @@ export function migrateSave(saved: GameState, archiveId: string): number {
   s.campaign.regulars ??= {}
   // сюжет (часть 2): старое сохранение видит сцены с текущей главы
   s.campaign.story ??= newStory()
+  // частично испорченный сюжет и внешний вид: недостающие части — пустыми, а не падением при первом действии
+  {
+    const st = s.campaign.story as Partial<NonNullable<GameState['campaign']['story']>>
+    if (typeof st.seen !== 'object' || !st.seen) st.seen = {}
+    if (typeof st.rel !== 'object' || !st.rel) st.rel = {}
+    if (!Array.isArray(st.order)) st.order = Object.keys(st.seen)
+    if (typeof st.lastDay !== 'number') st.lastDay = 0
+    st.ending ??= null
+  }
   // уровень владельца (часть 2): решения, принятые до счётчика, засчитываем честно — все, кроме отказа
   s.campaign.deeds ??= { decisions: s.campaign.decisions.filter((d) => d.choice !== 'skip' && d.active !== false).length, scenes: 0 }
   s.campaign.looks ??= { colors: {}, outfit: 'base', nick: null }
+  if (!s.campaign.looks.colors || typeof s.campaign.looks.colors !== 'object') s.campaign.looks.colors = {}
+  if (s.legacy) {
+    const l = s.legacy
+    l.runs = Number(l.runs) || 1
+    l.achievements ??= {}
+    l.endings = Array.isArray(l.endings) ? l.endings : []
+    const arr = (x: unknown) => (Array.isArray(x) ? (x as string[]) : [])
+    l.album = { people: arr(l.album?.people), goods: arr(l.album?.goods), decor: arr(l.album?.decor), events: arr(l.album?.events) }
+    l.looks = { colors: arr(l.looks?.colors), outfits: arr(l.looks?.outfits), decor: arr(l.looks?.decor), nicks: arr(l.looks?.nicks) }
+  }
   if (beforeLevels) {
     // сохранение до уровней и новых достижений: всё, что уже выполнено, засчитываем тихо, днём загрузки
     for (const id of earnedNow(s)) s.campaign.achievements[id] ??= s.day

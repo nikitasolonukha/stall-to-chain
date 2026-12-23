@@ -157,4 +157,11 @@ describe('рост точки и внешний вид', () => {
     upgradeToShop(g)
     expect(g.stores[0].growth).toBeUndefined()
   })
+
+  it('«ближе всего» не показывает упущенное как 1 из 1', () => {
+    const g = load('save-v2-final.json.gz')
+    g.stageDays.shop = 30
+    delete g.campaign.achievements.early_shop
+    for (const x of nearest(g, 49)) expect(x.cur, x.a.id).toBeLessThan(x.target)
+  })
 })

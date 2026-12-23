@@ -53,9 +53,10 @@ export function openCity(state: GameState, id: CityId, manager: ManagerId): Acti
   return { ok: true, message: `Филиал в городе ${def.title} открыт` }
 }
 
-export function upgradeCity(state: GameState, id: CityId): ActionResult {
+export function upgradeCity(state: GameState, id: CityId, level?: number): ActionResult {
   const c = state.campaign.cities.find((x) => x.id === id)
   if (!c) return { ok: false, error: 'Сначала откройте филиал' }
+  if (level !== undefined && c.level + 1 !== level) return { ok: false, error: 'Этот уровень уже куплен' }
   if (c.level >= LEVEL_MULT.length - 1) return { ok: false, error: 'Филиал уже самый большой' }
   const cost = upgradeCost(id)
   if (availableCash(state) < cost) return { ok: false, error: `Не хватает денег: нужно ${fmt(cost)} ₽, свободно ${fmt(Math.max(0, availableCash(state)))} ₽` }

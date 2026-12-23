@@ -4038,7 +4038,7 @@ button.hud-card:active {
   align-items: center;
   gap: 8px;
 }
-.ach-near li span {
+.ach-near li > span:not(.ach-badge) {
   flex: 1;
   min-width: 0;
   display: flex;

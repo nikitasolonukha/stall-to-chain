@@ -187,12 +187,15 @@ export default function App() {
 
   // Новый день (после закрытия или перемотки) — часы снова на 8:00.
   // Сразу после загрузки — время и скорость, на которых игрок остановился; игра при этом на паузе.
+  const arrivedAt = useRef<Record<string, number>>({})
   if (loaded && clockDay.current !== game.day) {
     const restored = clockDay.current === 0 ? readClock(game) : null
     clockDay.current = game.day
     startLens.current = {}
     acc.current = {}
     seen.current = {}
+    // покупатели, которых обслужил «Закрыть день» или перемотка, иначе копились бы тут всю игру
+    arrivedAt.current = {}
     if (restored) {
       if (minute !== restored.minute) setMinute(restored.minute)
       if (speed !== restored.speed) setSpeed(restored.speed)
@@ -291,7 +294,6 @@ export default function App() {
   }, [flyCoin])
   const gameRef = useRef(game)
   /** когда покупатель появился на улице (настоящее время), чтобы дать ему дойти */
-  const arrivedAt = useRef<Record<string, number>>({})
   gameRef.current = game
   const storeRef = useRef(store.id)
   storeRef.current = store.id
@@ -641,7 +643,7 @@ export default function App() {
         {confirmNew ? (
           <span className="dock-confirm">
             Начать заново?
-            <button className="gbtn red small" onClick={() => { dockLock.current = Date.now(); newGame(); setStoreId('s1'); setConfirmNew(false); setRunning(false); if (localStorage.getItem(TUT_KEY) !== 'done') setTut(0) }}>
+            <button className="gbtn red small" onClick={() => { dockLock.current = Date.now(); newGame(undefined, game.mods?.plus ? { plus: true } : undefined, game.legacy); setStoreId('s1'); setConfirmNew(false); setRunning(false); if (localStorage.getItem(TUT_KEY) !== 'done') setTut(0) }}>
               Да
             </button>
             <button className="gbtn small" onClick={() => { dockLock.current = Date.now(); setConfirmNew(false) }}>
@@ -691,7 +693,7 @@ export default function App() {
           onContinue={CHALLENGE ? () => setModeSeen(true) : undefined}
           onAgain={() => {
             setModeSeen(false)
-            void newGame(game.seed, game.mods)
+            void newGame(game.seed, game.mods, game.legacy)
             setRunning(false)
           }}
         />

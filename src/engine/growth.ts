@@ -38,11 +38,13 @@ export function nextGrowth(store: StoreState): GrowthLevel | null {
   return GROWTH[store.growth ?? 0] ?? null
 }
 
-export function growStore(state: GameState, storeId: string): ActionResult {
+/** level — уровень, который игрок видел на кнопке: второй клик по той же кнопке не купит следующий */
+export function growStore(state: GameState, storeId: string, level?: number): ActionResult {
   if (!unlocked(state, 'growth')) return { ok: false, error: 'Рост точки откроется на 5-м уровне владельца' }
   const store = getStore(state, storeId)
   const next = nextGrowth(store)
   if (!next) return { ok: false, error: 'Точка уже выросла до конца' }
+  if (level !== undefined && next.n !== level) return { ok: false, error: 'Этот уровень уже куплен' }
   if (availableCash(state) < next.cost) return { ok: false, error: `Не хватает денег: нужно ${fmt(next.cost)} ₽, свободно ${fmt(Math.max(0, availableCash(state)))} ₽` }
   recordOp(state, { type: 'investment', storeId, source: 'player', lines: [], amount: -next.cost, category: 'equipment', note: `Рост точки: ${next.title}` })
   store.growth = next.n
@@ -71,7 +73,7 @@ export function renameStore(state: GameState, storeId: string, raw: unknown): Ac
   const name = cleanStoreName(raw)
   if (!name) return { ok: false, error: 'Имя — от 2 до 24 букв и цифр' }
   const store = getStore(state, storeId)
-  const full = /^(Магазин|Ларёк|Точка)\b/i.test(name) ? name : `Магазин «${name.replace(/[«»]/g, '')}»`
+  const full = /^(Магазин|Ларёк|Точка)(?=\s|$)/i.test(name) ? name : `Магазин «${name.replace(/[«»]/g, '')}»`
   if (state.stores.some((s) => s.id !== storeId && s.name === full)) return { ok: false, error: 'Такое имя уже есть в сети' }
   store.name = full
   grant(state, 'renamed')
