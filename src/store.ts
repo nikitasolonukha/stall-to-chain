@@ -96,11 +96,11 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
     let saved = (await get(KEY)) as GameState | undefined
     keepArchive = (await get(NEWER_KEY)) !== undefined
     if (saved && typeof saved.schema === 'number' && saved.schema > 1) {
-      if (!keepArchive) {
-        await set(NEWER_KEY, saved)
-        const p = localStorage.getItem(PENDING_KEY)
-        if (p) localStorage.setItem(`${PENDING_KEY}-newer`, p)
-      }
+      // в основном ключе игра версии 2 — она всегда свежее отложенной раньше копии
+      await set(NEWER_KEY, saved)
+      const p = localStorage.getItem(PENDING_KEY)
+      if (p) localStorage.setItem(`${PENDING_KEY}-newer`, p)
+      else localStorage.removeItem(`${PENDING_KEY}-newer`)
       localStorage.removeItem(PENDING_KEY)
       keepArchive = true
       saved = undefined
