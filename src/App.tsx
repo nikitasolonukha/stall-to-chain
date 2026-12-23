@@ -1,3 +1,4 @@
+import { ls } from './ls'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { STAGE_INFO } from './engine/catalog'
 import { WEEKDAYS, acceptDelivery, availableCash, deposit, endDay, fixedCosts, loanInterest, loanLimit, repayLoan, reserved, serveCustomer, takeLoan, weekdayIndex, withdraw } from './engine/engine'
@@ -103,6 +104,19 @@ export default function App() {
   const dockLock = useRef(0)
   const [storeId, setStoreId] = useState('s1')
   const [win, setWin] = useState<WinId | null>(() => (new URLSearchParams(location.search).get('win') as WinId) || null)
+  // системная «Назад» на телефоне закрывает окно, а не уводит из игры: открытое окно — запись в истории
+  useEffect(() => {
+    const st = history.state as { gw?: number } | null
+    if (win && !st?.gw) history.pushState({ ...(st ?? {}), gw: 1 }, '')
+    else if (!win && st?.gw) history.back()
+  }, [win])
+  useEffect(() => {
+    const onPop = () => {
+      if (!(history.state as { gw?: number } | null)?.gw) setWin(null)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
   const [running, setRunning] = useState(false)
   const [speed, setSpeed] = useState(1)
   const [minute, setMinute] = useState(DAY_START)
@@ -137,9 +151,9 @@ export default function App() {
   const [levelUp, setLevelUp] = useState<StageId | null>(null)
   const [wallet, setWallet] = useState<MoneyTab | null>(null)
   const [confirmNew, setConfirmNew] = useState(false)
-  const [musicOn, setMusicOn] = useState(() => localStorage.getItem(MUSIC_KEY) !== 'off')
+  const [musicOn, setMusicOn] = useState(() => ls.getItem(MUSIC_KEY) !== 'off')
   useEffect(() => {
-    localStorage.setItem(MUSIC_KEY, musicOn ? 'on' : 'off')
+    ls.setItem(MUSIC_KEY, musicOn ? 'on' : 'off')
     setSfx(musicOn)
     if (!musicOn) {
       music.stop()
@@ -238,12 +252,12 @@ export default function App() {
   useEffect(() => {
     if (!loaded || tutChecked.current) return
     tutChecked.current = true
-    if (localStorage.getItem(TUT_KEY) !== 'done' && game.day === 1 && game.ops.length === 0) setTut(0)
+    if (ls.getItem(TUT_KEY) !== 'done' && game.day === 1 && game.ops.length === 0) setTut(0)
     // вернулся к начатой игре: показываем, что было, что важно сейчас и ближайшую цель
     else if (game.day >= 2) setWelcome(true)
   }, [loaded, game])
   const endTutorial = useCallback(() => {
-    localStorage.setItem(TUT_KEY, 'done')
+    ls.setItem(TUT_KEY, 'done')
     setTut(null)
   }, [])
   const nextTut = useCallback(() => setTut((t) => (t === null ? null : t + 1)), [])
@@ -643,7 +657,7 @@ export default function App() {
         {confirmNew ? (
           <span className="dock-confirm">
             Начать заново?
-            <button className="gbtn red small" onClick={() => { dockLock.current = Date.now(); newGame(undefined, game.mods?.plus ? { plus: true } : undefined, game.legacy); setStoreId('s1'); setConfirmNew(false); setRunning(false); if (localStorage.getItem(TUT_KEY) !== 'done') setTut(0) }}>
+            <button className="gbtn red small" onClick={() => { dockLock.current = Date.now(); newGame(undefined, game.mods?.plus ? { plus: true } : undefined, game.legacy); setStoreId('s1'); setConfirmNew(false); setRunning(false); if (ls.getItem(TUT_KEY) !== 'done') setTut(0) }}>
               Да
             </button>
             <button className="gbtn small" onClick={() => { dockLock.current = Date.now(); setConfirmNew(false) }}>
@@ -769,7 +783,7 @@ type MoneyTab = 'out' | 'in' | 'loan'
 const CLOCK_KEY = 'stall-to-chain:clock'
 function readClock(game: GameState): { minute: number; speed: number } | null {
   try {
-    const c = JSON.parse(localStorage.getItem(CLOCK_KEY) ?? 'null') as { id: string; day: number; minute: number; speed: number } | null
+    const c = JSON.parse(ls.getItem(CLOCK_KEY) ?? 'null') as { id: string; day: number; minute: number; speed: number } | null
     if (!c || c.id !== game.archiveId || c.day !== game.day) return null
     const minute = Math.min(DAY_END - 1, Math.max(DAY_START, Number(c.minute) || DAY_START))
     return { minute, speed: [1, 2, 4].includes(c.speed) ? c.speed : 1 }
@@ -778,7 +792,7 @@ function readClock(game: GameState): { minute: number; speed: number } | null {
   }
 }
 function writeClock(game: GameState, minute: number, speed: number) {
-  localStorage.setItem(CLOCK_KEY, JSON.stringify({ id: game.archiveId, day: game.day, minute: Math.floor(minute), speed }))
+  ls.setItem(CLOCK_KEY, JSON.stringify({ id: game.archiveId, day: game.day, minute: Math.floor(minute), speed }))
 }
 
 /** Деньги владельца и банка: забрать себе, вложить обратно, взять или погасить кредит. Всё пишется в журнал. */

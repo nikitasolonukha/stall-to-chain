@@ -1,6 +1,7 @@
 // Связка движка с React: одно изменяемое состояние, подписка через useSyncExternalStore,
 // сохранение в IndexedDB с задержкой 400 мс после последнего действия.
 
+import { ls } from './ls'
 import { del, get, set } from 'idb-keyval'
 import { useSyncExternalStore } from 'react'
 import { createGame } from './engine/engine'
@@ -31,6 +32,9 @@ const freshId = (g: GameState) => `${SLOT_PREFIX[slot]}${g.seed}-${Date.now().to
 // Запасная копия при закрытии вкладки: запись в IndexedDB браузер может оборвать при уходе со страницы,
 // а localStorage пишется синхронно. Время последней удачной записи в IndexedDB — чтобы выбрать более свежую копию.
 let PENDING_KEY = 'stall-to-chain:pending'
+/** куда версия 1 (сборка для отката) откладывает игру этой версии */
+const NEWER_KEY = 'stall-to-chain:v1:newer'
+let dropNewer = false
 let SAVED_AT_KEY = 'stall-to-chain:saved-at'
 
 export interface Toast {
@@ -107,18 +111,47 @@ export function useGame(): Snapshot {
   )
 }
 
+/** Чтение с повтором: в Safari соединение с IndexedDB иногда рвётся на миг. Не прочиталось трижды — бросаем */
+let readFailed = false
+async function readSave(): Promise<unknown> {
+  for (let i = 0; ; i++) {
+    try {
+      return await get(KEY)
+    } catch (e) {
+      if (i >= 2) {
+        readFailed = true
+        throw e
+      }
+      await new Promise((r) => setTimeout(r, 300 * (i + 1)))
+    }
+  }
+}
+
 export async function loadGame(skipAnnounce = false): Promise<void> {
   if (!skipAnnounce) await announceTab()
   // нечитаемое сохранение не затираем молча: копия ложится под отдельный ключ
   let unreadable: unknown = undefined
   try {
-    let saved = (await get(KEY)) as GameState | undefined
+    let saved = (await readSave()) as GameState | undefined
+    // после отката на версию 1 игра этой версии лежит отдельно: возвращаем её, а партию версии 1 откладываем
+    if (slot === 'main') {
+      const newer = (await get(NEWER_KEY).catch(() => undefined)) as GameState | undefined
+      if (isSave(newer)) {
+        if (saved !== undefined) await set(`${KEY}:rollback-game`, saved).catch(() => undefined)
+        saved = newer
+        const p = ls.getItem(`${PENDING_KEY}-newer`)
+        if (p) saved = unpackPending(p, saved) ?? saved
+        ls.removeItem(PENDING_KEY)
+        dropNewer = true
+        toast('info', 'Ваша игра вернулась')
+      }
+    }
     if (saved !== undefined && saved !== null && !isSave(saved)) unreadable = saved
     try {
-      const raw = localStorage.getItem(PENDING_KEY)
+      const raw = ls.getItem(PENDING_KEY)
       if (raw) {
         const t = Number((JSON.parse(raw) as { t?: number }).t ?? 0)
-        if (t > Number(localStorage.getItem(SAVED_AT_KEY) ?? 0)) saved = unpackPending(raw, saved) ?? saved
+        if (t > Number(ls.getItem(SAVED_AT_KEY) ?? 0)) saved = unpackPending(raw, saved) ?? saved
       }
     } catch {
       // повреждённая запасная копия — просто берём основное сохранение
@@ -133,12 +166,18 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
       savedLastId = lastOpId(saved)
       unreadable = undefined
       emit({ game: saved, rev: snap.rev + 1, loaded: true, saveState: 'saved' })
-      if (moved || saved.pendingArchive.length) scheduleSave(true)
+      if (moved || saved.pendingArchive.length || dropNewer) scheduleSave(true)
       void pruneArchive(saved.archiveId).catch((e) => console.error('Архив чеков: не удалось убрать старые игры', e))
       return
     }
   } catch (e) {
     console.error('Не удалось прочитать сохранение', e)
+  }
+  if (readFailed) {
+    // хранилище не ответило: сохранение, возможно, цело — новую игру поверх него не пишем
+    emit({ loaded: true, game: snap.game, rev: snap.rev + 1, saveState: 'error' })
+    toast('bad', 'Сохранение не открылось: браузер не дал доступ к хранилищу. Перезагрузите страницу — игра пока не сохраняется')
+    return
   }
   if (unreadable !== undefined) {
     await set(`${KEY}:unreadable`, unreadable).catch(() => undefined)
@@ -161,7 +200,7 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
 // на ×4 продажи идут чаще 400 мс, и чистый debounce не сохранял бы до паузы.
 let dirtySince = 0
 function scheduleSave(immediate = false) {
-  if (snap.stale) return
+  if (snap.stale || readFailed) return
   if (immediate) {
     clearTimeout(saveTimer)
     dirtySince = Date.now()
@@ -188,7 +227,7 @@ function saveNow(): Promise<void> {
 }
 
 async function doSave() {
-  if (snap.stale || !snap.loaded) return
+  if (snap.stale || readFailed || !snap.loaded) return
   dirtySince = 0
   const game = snap.game
   try {
@@ -201,9 +240,15 @@ async function doSave() {
     if (game !== snap.game) return
     const lastId = lastOpId(game)
     await set(KEY, game)
+    // игра, отложенная откатом на версию 1, вернулась и записана — копия больше не нужна
+    if (dropNewer) {
+      dropNewer = false
+      await del(NEWER_KEY).catch(() => undefined)
+      ls.removeItem(`${PENDING_KEY}-newer`)
+    }
     savedLastId = lastId
-    localStorage.setItem(SAVED_AT_KEY, String(Date.now()))
-    localStorage.removeItem(PENDING_KEY)
+    ls.setItem(SAVED_AT_KEY, String(Date.now()))
+    ls.removeItem(PENDING_KEY)
     emit({ saveState: 'saved' })
   } catch (e) {
     console.error(e)
@@ -215,10 +260,10 @@ async function doSave() {
 // Вкладку закрывают или прячут: досохраняем сразу, не дожидаясь таймера
 if (typeof window !== 'undefined') {
   const flush = () => {
-    if (snap.stale || !snap.loaded || !(dirtySince || snap.saveState === 'saving')) return
+    if (snap.stale || readFailed || !snap.loaded || !(dirtySince || snap.saveState === 'saving')) return
     try {
       // без журнала и только с новыми операциями: полное состояние большой сети в localStorage не влезает
-      localStorage.setItem(PENDING_KEY, packPending(snap.game, savedLastId, Date.now()))
+      ls.setItem(PENDING_KEY, packPending(snap.game, savedLastId, Date.now()))
     } catch {
       // не влезло в localStorage (очень большая игра) — остаётся обычная запись ниже
     }
@@ -251,9 +296,11 @@ export function act(fn: (g: GameState) => ActionResult | void, opts: { quiet?: b
 }
 
 export async function newGame(seed?: number, mods?: GameState['mods'], legacy?: GameState['legacy']) {
+  // игрок сам начал заново — дальше сохраняем как обычно
+  readFailed = false
   await del(KEY).catch(() => undefined)
   await clearArchive(SLOT_PREFIX[slot]).catch(() => undefined)
-  localStorage.removeItem(PENDING_KEY)
+  ls.removeItem(PENDING_KEY)
   savedLastId = 0
   const game = createGame(seed ?? (Date.now() % 1_000_000_000))
   if (mods) game.mods = mods

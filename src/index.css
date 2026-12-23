@@ -4387,3 +4387,23 @@ button.hud-card:active {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.crash {
+  max-width: 420px;
+  margin: 15vh auto;
+  padding: 24px;
+  background: #fff5df;
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--ink);
+}
+.crash h1 {
+  margin: 0;
+}
+.crash small {
+  color: var(--ink-soft);
+  word-break: break-word;
+}

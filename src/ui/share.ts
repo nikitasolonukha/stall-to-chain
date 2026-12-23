@@ -1,6 +1,7 @@
 // Поделиться: карточка результата 9:16 для сторис, ссылка-вызов другу и испытание дня.
 // Всё в браузере, без сервера. Данные из чужой ссылки проверяются как чужие: числа в пределах, имя — только буквы.
 
+import { ls } from '../ls'
 import { CHAPTERS } from '../engine/campaign'
 import { PATHS } from '../engine/path'
 import { networkValue } from '../engine/regions'
@@ -233,7 +234,7 @@ export function dailySeed(date: string): number {
 const BEST_KEY = 'stall-to-chain:daily-best'
 export function dailyBest(date: string): number | null {
   try {
-    const o = JSON.parse(localStorage.getItem(BEST_KEY) ?? '{}') as Record<string, number>
+    const o = JSON.parse(ls.getItem(BEST_KEY) ?? '{}') as Record<string, number>
     return typeof o[date] === 'number' ? o[date] : null
   } catch {
     return null
@@ -242,5 +243,5 @@ export function dailyBest(date: string): number | null {
 export function saveDailyBest(date: string, value: number) {
   const prev = dailyBest(date)
   if (prev !== null && prev >= value) return
-  localStorage.setItem(BEST_KEY, JSON.stringify({ [date]: value }))
+  ls.setItem(BEST_KEY, JSON.stringify({ [date]: value }))
 }

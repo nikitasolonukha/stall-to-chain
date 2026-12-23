@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { createGame } from './engine'
 import { growStore, renameStore } from './growth'
-import { migrateSave } from './migrate'
+import { isSave, migrateSave } from './migrate'
 import { playScene } from './story'
 import { ownedLooks } from './progress'
 import { albumOf } from './album'
@@ -64,5 +64,35 @@ describe('исправления по ревью', () => {
       expect(ev.cost! % ev.qty!, ev.text).toBe(0)
     }
     expect(seen).toBeGreaterThan(0)
+  })
+})
+
+describe('испорченное сохранение не проходит как настоящее (вандал)', () => {
+  const raw = (name: string) => JSON.parse(gunzipSync(readFileSync(new URL(`../fixtures/${name}`, import.meta.url))).toString('utf8'))
+  it('настоящие сохранения узнаются', () => {
+    for (const f of ['save-v1-day45.json.gz', 'save-v2-ch3.json.gz', 'save-v2-final.json.gz']) expect(isSave(raw(f)), f).toBe(true)
+    const g = createGame(3) as GameState & { schema?: number }
+    expect(isSave({ ...g, schema: 2 })).toBe(true)
+  })
+  it('пустые точки, мусор в кассе и складе, чужой товар, не тот тип сообщений — нет', () => {
+    const base = () => raw('save-v2-ch3.json.gz')
+    const cases: [string, (g: Record<string, any>) => void][] = [
+      ['stores: []', (g) => (g.stores = [])],
+      ['stores: [{}]', (g) => (g.stores = [{}])],
+      ['stock: null', (g) => (g.stores[0].stock = null)],
+      ['касса строкой', (g) => (g.cash = '7839000')],
+      ['касса NaN', (g) => (g.cash = NaN)],
+      ['день отрицательный', (g) => (g.day = -3)],
+      ['отрицательный склад', (g) => (g.stores[0].stock.water = -5)],
+      ['неизвестный товар', (g) => (g.stores[0].stock.unicorn = 3)],
+      ['messages строкой', (g) => (g.messages = 'hello')],
+      ['ops: [null]', (g) => (g.ops = [null])],
+      ['deliveries объектом', (g) => (g.deliveries = {})],
+    ]
+    for (const [name, spoil] of cases) {
+      const g = base()
+      spoil(g)
+      expect(isSave(g), name).toBe(false)
+    }
   })
 })

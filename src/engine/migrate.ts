@@ -2,6 +2,7 @@
 // метку архива для сохранений без неё передаёт вызывающий (store.ts), тесты передают свою.
 
 import { earnedNow } from './achievements'
+import { PRODUCTS } from './catalog'
 import { newStory } from './story'
 import { ACHIEVEMENTS, newCampaign } from './campaign'
 import { startRival } from './rival'
@@ -12,9 +13,23 @@ import type { GameState } from './types'
 export const SAVE_SCHEMA = 2
 
 /** Подходит ли объект как сохранение (версии 1 или 2) */
+const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v)
+const numMap = (m: unknown, known?: Set<string>) =>
+  !!m && typeof m === 'object' && !Array.isArray(m) && Object.entries(m as Record<string, unknown>).every(([k, v]) => finite(v) && (!known || known.has(k)))
+
+/** Похоже ли на сохранение, которое игра откроет без падения: испорченное откладывается копией, а не роняет экран */
 export function isSave(x: unknown): x is GameState {
-  const s = x as { schema?: number; stores?: unknown; ops?: unknown } | null
-  return !!s && (s.schema === 1 || s.schema === 2) && Array.isArray(s.stores) && Array.isArray(s.ops)
+  const s = x as Record<string, unknown> | null
+  if (!s || typeof s !== 'object' || (s.schema !== 1 && s.schema !== 2)) return false
+  if (!Array.isArray(s.ops) || !Array.isArray(s.stores) || !s.stores.length) return false
+  if (!finite(s.cash) || !Number.isInteger(s.day) || (s.day as number) < 1) return false
+  if (!Array.isArray(s.deliveries) || !Array.isArray(s.messages)) return false
+  if (s.ops.some((o) => !o || typeof o !== 'object')) return false
+  const known = new Set(PRODUCTS.map((p) => p.id as string))
+  return (s.stores as unknown[]).every((st) => {
+    const t = st as Record<string, unknown> | null
+    return !!t && typeof t.id === 'string' && numMap(t.stock, known) && Object.values(t.stock as Record<string, number>).every((v) => v >= 0) && numMap(t.prices, known) && Array.isArray(t.queue)
+  })
 }
 
 /**

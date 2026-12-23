@@ -1,3 +1,4 @@
+import { ls } from '../ls'
 import { useState, type ReactNode } from 'react'
 import { Mascot, UiIcon } from '../game/icons'
 
@@ -5,11 +6,11 @@ const TIP_KEY = (id: string) => `stall-to-chain:tip:${id}`
 
 /** Советник-продавец сверху окна: объясняет, зачем это окно и что здесь делать. Можно свернуть. */
 export function Advisor({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(() => localStorage.getItem(TIP_KEY(id)) !== 'hidden')
+  const [open, setOpen] = useState(() => ls.getItem(TIP_KEY(id)) !== 'hidden')
   const toggle = (v: boolean) => {
     setOpen(v)
-    if (v) localStorage.removeItem(TIP_KEY(id))
-    else localStorage.setItem(TIP_KEY(id), 'hidden')
+    if (v) ls.removeItem(TIP_KEY(id))
+    else ls.setItem(TIP_KEY(id), 'hidden')
   }
   if (!open)
     return (
