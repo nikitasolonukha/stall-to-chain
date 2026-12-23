@@ -102,6 +102,17 @@ export default function App() {
   const { game, rev, toasts, saveState, loaded, stale } = useGame()
   // после «Да/Нет» в «Заново» кнопки дока сдвигаются: второй клик двойного нажатия не должен попасть в соседнюю кнопку
   const dockLock = useRef(0)
+  // второй тап двойного касания по кнопке итогов дня не должен попасть в кнопку меню под ней
+  const tapLock = useRef({ t: 0, x: -999, y: -999 })
+  const lastPointer = useRef({ x: -999, y: -999 })
+  useEffect(() => {
+    const on = (e: PointerEvent) => (lastPointer.current = { x: e.clientX, y: e.clientY })
+    window.addEventListener('pointerdown', on, true)
+    return () => window.removeEventListener('pointerdown', on, true)
+  }, [])
+  const lockTap = () => (tapLock.current = { t: performance.now(), ...lastPointer.current })
+  const tapThrough = (e: { clientX: number; clientY: number }) =>
+    performance.now() - tapLock.current.t < 400 && Math.hypot(e.clientX - tapLock.current.x, e.clientY - tapLock.current.y) < 40
   const [storeId, setStoreId] = useState('s1')
   const [win, setWin] = useState<WinId | null>(() => (new URLSearchParams(location.search).get('win') as WinId) || null)
   // системная «Назад» на телефоне закрывает окно, а не уводит из игры: открытое окно — запись в истории
@@ -312,9 +323,13 @@ export default function App() {
   const storeRef = useRef(store.id)
   storeRef.current = store.id
 
+  // повторные клики в той же задаче (скрипт, залипшая кнопка) не закрывают по дню на каждый
+  const closing = useRef(0)
   const finishDay = useCallback(() => {
     const g = gameRef.current
     const day = g.day
+    if (performance.now() - closing.current < 400) return
+    closing.current = performance.now()
     setRunning(false)
     act((x) => endDay(x, 'sim'), { quiet: true, now: true })
     setSummary(daySummary(gameRef.current, day))
@@ -530,6 +545,11 @@ export default function App() {
       )}
 
       {/* ───── мир ───── */}
+      {saveState === 'error' && (
+        <div className="mode-bar save-bad" role="alert">
+          <b>Игра сейчас не сохраняется.</b> Браузер не дал доступ к хранилищу — перезагрузите страницу.
+        </div>
+      )}
       <OwnerStrip game={game} onOpen={() => setWin('progress')} />
       {CHALLENGE && <ChallengeBar game={game} ch={CHALLENGE} />}
       {DAILY && <DailyBar game={game} date={DAILY} />}
@@ -624,7 +644,7 @@ export default function App() {
           const badge = d.id === 'stock' && arrived ? '!' : d.id === 'growth' && progress.ready ? '!' : d.id === 'auto' && game.rules.length ? String(game.rules.length) : null
           const pulse = coach?.target === d.id
           return (
-            <button key={d.id} data-win={d.id} className={`dock-btn ${pulse ? 'pulse' : ''}`} onClick={() => setWin(d.id)}>
+            <button key={d.id} data-win={d.id} className={`dock-btn ${pulse ? 'pulse' : ''}`} onClick={(e) => { if (!tapThrough(e)) setWin(d.id) }}>
               <UiIcon name={d.icon} size={34} />
               {d.short ? (
                 <>
@@ -696,7 +716,7 @@ export default function App() {
         </Modal>
       )}
 
-      {summary && <DaySummaryModal verdict={dayVerdict(game, summary.day)} hint={hintTomorrow(game, store.id)} s={summary} onNext={() => { setSummary(null); setRunning(true) }} onClose={() => setSummary(null)} onReport={() => { setSummary(null); setWin('report') }} onMoney={(t) => { setSummary(null); setWallet(t) }} hasPocket={game.ownerWallet > 0} />}
+      {summary && <DaySummaryModal verdict={dayVerdict(game, summary.day)} hint={hintTomorrow(game, store.id)} s={summary} onNext={() => { lockTap(); setSummary(null); setRunning(true) }} onClose={() => { lockTap(); setSummary(null) }} onReport={() => { setSummary(null); setWin('report') }} onMoney={(t) => { setSummary(null); setWallet(t) }} hasPocket={game.ownerWallet > 0} />}
       {share && <ShareModal game={game} onClose={() => setShare(false)} />}
       {modeDone && !share && (
         <ModeResult

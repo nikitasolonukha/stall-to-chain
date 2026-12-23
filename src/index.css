@@ -4422,3 +4422,8 @@ button.hud-card:active {
 .gwin-head .gwin-close {
   flex: none;
 }
+
+.mode-bar.save-bad {
+  background: #ffd9d2;
+  border-color: var(--red);
+}

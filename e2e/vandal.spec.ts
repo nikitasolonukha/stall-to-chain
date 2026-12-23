@@ -113,3 +113,19 @@ test('испорченное сохранение: не белый экран, �
   })
   expect(copy).toBe(42)
 })
+
+test('сто кликов по «Закрыть день» в одной задаче закрывают один день', async ({ page }) => {
+  await page.addLocatorHandler(page.locator('.event-win'), async () => {
+    await page.waitForTimeout(450)
+    await page.locator('.event-win .event-choice').last().click()
+  })
+  await page.goto('/')
+  await page.locator('.world').waitFor()
+  const before = await day(page)
+  await page.evaluate(() => {
+    const el = document.querySelector<HTMLButtonElement>('[data-tut="end-day"]')!
+    for (let i = 0; i < 100; i++) el.click()
+  })
+  await page.waitForTimeout(500)
+  expect(await day(page)).toBe(before + 1)
+})
