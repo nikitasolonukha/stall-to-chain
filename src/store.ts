@@ -13,6 +13,7 @@ const KEY = 'stall-to-chain:v1'
 // а localStorage пишется синхронно. Время последней удачной записи в IndexedDB — чтобы выбрать более свежую копию.
 const PENDING_KEY = 'stall-to-chain:pending'
 const SAVED_AT_KEY = 'stall-to-chain:saved-at'
+const NEWER_KEY = 'stall-to-chain:v1:newer'
 
 export interface Toast {
   id: number
@@ -89,13 +90,27 @@ export function useGame(): Snapshot {
 
 export async function loadGame(skipAnnounce = false): Promise<void> {
   if (!skipAnnounce) await announceTab()
+  // откат с версии 2: её сохранение (schema 2+) не затираем, а откладываем — версия 2 поднимет его обратно
+  let keepArchive = false
   try {
     let saved = (await get(KEY)) as GameState | undefined
+    keepArchive = (await get(NEWER_KEY)) !== undefined
+    if (saved && typeof saved.schema === 'number' && saved.schema > 1) {
+      if (!keepArchive) {
+        await set(NEWER_KEY, saved)
+        const p = localStorage.getItem(PENDING_KEY)
+        if (p) localStorage.setItem(`${PENDING_KEY}-newer`, p)
+      }
+      localStorage.removeItem(PENDING_KEY)
+      keepArchive = true
+      saved = undefined
+      toast('info', 'Игра новой версии отложена и вернётся после обновления. Пока — новая игра')
+    }
     try {
       const raw = localStorage.getItem(PENDING_KEY)
       if (raw) {
         const pending = JSON.parse(raw) as { t: number; game: GameState }
-        if (pending.t > Number(localStorage.getItem(SAVED_AT_KEY) ?? 0)) saved = pending.game
+        if (pending.t > Number(localStorage.getItem(SAVED_AT_KEY) ?? 0) && pending.game && pending.game.schema === 1) saved = pending.game
       }
     } catch {
       // повреждённая запасная копия — просто берём основное сохранение
@@ -113,15 +128,15 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
       const moved = compactOps(saved, saved.day - 1 - JOURNAL_DAYS)
       emit({ game: saved, rev: snap.rev + 1, loaded: true, saveState: 'saved' })
       if (moved || saved.pendingArchive.length) scheduleSave(true)
-      void pruneArchive(saved.archiveId).catch((e) => console.error('Архив чеков: не удалось убрать старые игры', e))
+      if (!keepArchive) void pruneArchive(saved.archiveId).catch((e) => console.error('Архив чеков: не удалось убрать старые игры', e))
       return
     }
   } catch (e) {
     console.error('Не удалось прочитать сохранение', e)
     toast('bad', 'Сохранение не прочиталось, начата новая игра')
   }
-  // сохранения нет — архив чеков от прошлых игр больше не нужен
-  void clearArchive().catch(() => undefined)
+  // сохранения нет — архив чеков от прошлых игр больше не нужен (кроме отложенной игры версии 2)
+  if (!keepArchive) void clearArchive().catch(() => undefined)
   snap.game.archiveId = `g${snap.game.seed}-${Date.now().toString(36)}`
   emit({ loaded: true })
   scheduleSave()
@@ -217,7 +232,7 @@ export function act(fn: (g: GameState) => ActionResult | void, opts: { quiet?: b
 
 export async function newGame(seed?: number) {
   await del(KEY).catch(() => undefined)
-  await clearArchive().catch(() => undefined)
+  if ((await get(NEWER_KEY).catch(() => undefined)) === undefined) await clearArchive().catch(() => undefined)
   localStorage.removeItem(PENDING_KEY)
   const game = createGame(seed ?? (Date.now() % 1_000_000_000))
   game.archiveId = `g${game.seed}-${Date.now().toString(36)}`
