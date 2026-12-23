@@ -96,3 +96,14 @@ describe('испорченное сохранение не проходит ка
     }
   })
 })
+
+it('качество марки: повтор того же уровня не покупает следующий', async () => {
+  const { raiseQuality } = await import('./path')
+  const g = load('save-v2-final.json.gz')
+  g.campaign.path = 'brand'
+  g.campaign.brands = ['Напитки'] as never
+  g.campaign.quality = 0
+  expect(raiseQuality(g, 1).ok).toBe(true)
+  expect(raiseQuality(g, 1).ok).toBe(false)
+  expect(g.campaign.quality).toBe(1)
+})

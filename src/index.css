@@ -2974,6 +2974,11 @@ button.hud-card:active {
     left: 8px;
     max-width: none;
   }
+  /* открыто окно или сцена — сообщения наверх, чтобы не закрывать текст и кнопки окна */
+  body:has(.overlay) .toasts {
+    top: 8px;
+    bottom: auto;
+  }
   .gwin {
     max-height: 94dvh;
   }

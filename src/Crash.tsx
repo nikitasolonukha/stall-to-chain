@@ -1,6 +1,5 @@
 import { Component, type ReactNode } from 'react'
-import { get, set } from 'idb-keyval'
-import { newGame } from './store'
+import { restartAfterCrash } from './store'
 
 /** Если игра всё же упала при отрисовке — не белый экран, а объяснение и выход: сохранение откладывается копией */
 export class Crash extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -12,9 +11,7 @@ export class Crash extends Component<{ children: ReactNode }, { error: string | 
     console.error('Игра упала', e)
   }
   restart = async () => {
-    const saved = await get('stall-to-chain:v1').catch(() => undefined)
-    if (saved !== undefined) await set('stall-to-chain:v1:unreadable', saved).catch(() => undefined)
-    await newGame()
+    await restartAfterCrash()
     this.setState({ error: null })
   }
   render() {
@@ -22,7 +19,7 @@ export class Crash extends Component<{ children: ReactNode }, { error: string | 
     return (
       <div className="crash" role="alert">
         <h1>Что-то сломалось</h1>
-        <p>Игра не смогла открыть сохранение. Его копия будет отложена, а вы начнёте заново. Если повторится — напишите автору.</p>
+        <p>В игре произошла ошибка. Можно попробовать ещё раз или начать заново: копия сохранения будет отложена. Если повторится — напишите автору.</p>
         <button className="gbtn green" onClick={() => void this.restart()}>
           Начать заново
         </button>

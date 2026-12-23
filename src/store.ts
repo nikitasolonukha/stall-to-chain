@@ -129,6 +129,8 @@ async function readSave(): Promise<unknown> {
 
 export async function loadGame(skipAnnounce = false): Promise<void> {
   if (!skipAnnounce) await announceTab()
+  // новая попытка чтения — прошлый сбой больше не запрещает сохранять
+  readFailed = false
   // нечитаемое сохранение не затираем молча: копия ложится под отдельный ключ
   let unreadable: unknown = undefined
   try {
@@ -136,7 +138,11 @@ export async function loadGame(skipAnnounce = false): Promise<void> {
     // после отката на версию 1 игра этой версии лежит отдельно: возвращаем её, а партию версии 1 откладываем
     if (slot === 'main') {
       const newer = (await get(NEWER_KEY).catch(() => undefined)) as GameState | undefined
-      if (isSave(newer)) {
+      // только если в основном ключе пусто или партия версии 1: свежую игру этой версии старой копией не заменяем
+      const mainIsV1 = saved === undefined || (saved as { schema?: number } | null)?.schema === 1
+      if (isSave(newer) && !mainIsV1) {
+        await del(NEWER_KEY).catch(() => undefined)
+      } else if (isSave(newer)) {
         if (saved !== undefined) await set(`${KEY}:rollback-game`, saved).catch(() => undefined)
         saved = newer
         const p = ls.getItem(`${PENDING_KEY}-newer`)
@@ -296,7 +302,11 @@ export function act(fn: (g: GameState) => ActionResult | void, opts: { quiet?: b
 }
 
 export async function newGame(seed?: number, mods?: GameState['mods'], legacy?: GameState['legacy']) {
-  // игрок сам начал заново — дальше сохраняем как обычно
+  // хранилище не ответило при загрузке: сохранение, возможно, цело — не удаляем его, а откладываем копией, если прочитается
+  if (readFailed) {
+    const old = await get(KEY).catch(() => undefined)
+    if (old !== undefined) await set(`${KEY}:unreadable`, old).catch(() => undefined)
+  }
   readFailed = false
   await del(KEY).catch(() => undefined)
   await clearArchive(SLOT_PREFIX[slot]).catch(() => undefined)
@@ -318,3 +328,12 @@ declare global {
   }
 }
 window.__game = () => snap.game
+
+/** После падения отрисовки: копия сохранения этой ячейки откладывается, игра начинается заново с тем же режимом и наследием */
+export async function restartAfterCrash(): Promise<void> {
+  const old = await get(KEY).catch(() => undefined)
+  if (old !== undefined) await set(`${KEY}:crash`, old).catch(() => undefined)
+  const g = snap.game
+  await newGame(wantSeed ?? undefined, wantMods ?? (g?.mods?.plus ? { plus: true } : undefined), g?.legacy)
+}
+

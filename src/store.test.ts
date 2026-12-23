@@ -34,3 +34,36 @@ it('после отката на версию 1 игра этой версии �
   expect(main.day).toBe(42)
   expect(await get('stall-to-chain:v1:newer')).toBeUndefined()
 })
+
+it('устаревшая копия после отката не заменяет свежую игру этой версии', async () => {
+  const { gunzipSync } = await import('node:zlib')
+  const { readFileSync } = await import('node:fs')
+  const fresh = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/save-v2-final.json.gz', import.meta.url))).toString('utf8'))
+  const stale = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/save-v2-ch3.json.gz', import.meta.url))).toString('utf8'))
+  await set('stall-to-chain:v1', fresh)
+  await set('stall-to-chain:v1:newer', stale)
+  const store = await import('./store')
+  await store.loadGame(true)
+  await new Promise((r) => setTimeout(r, 300))
+  expect(((await get('stall-to-chain:v1')) as { day: number }).day).toBe(129)
+  expect(await get('stall-to-chain:v1:newer')).toBeUndefined()
+})
+
+it('после сбоя чтения повторная загрузка снова сохраняет', async () => {
+  const { gunzipSync } = await import('node:zlib')
+  const { readFileSync } = await import('node:fs')
+  const v2 = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/save-v2-ch3.json.gz', import.meta.url))).toString('utf8'))
+  await set('stall-to-chain:v1', v2)
+  const store = await import('./store')
+  const proto = (globalThis as unknown as { IDBObjectStore: { prototype: { get: (...a: unknown[]) => unknown } } }).IDBObjectStore.prototype
+  const orig = proto.get
+  proto.get = () => {
+    throw new Error('lost')
+  }
+  await store.loadGame(true).catch(() => undefined)
+  proto.get = orig
+  await store.loadGame(true)
+  store.act((g) => void (g.day += 1))
+  await new Promise((r) => setTimeout(r, 3500))
+  expect(((await get('stall-to-chain:v1')) as { day: number }).day).toBe(43)
+})

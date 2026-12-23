@@ -564,7 +564,7 @@ export function PathSection({ game }: { game: GameState }) {
             ))}
           </div>
           {c.quality < 2 && (
-            <button className="gbtn" disabled={!c.brands.length} onClick={() => act((g) => raiseQuality(g, c.quality + 1))}>
+            <button className="gbtn" disabled={!c.brands.length} onClick={((qualityNext) => () => act((g) => raiseQuality(g, qualityNext)))(c.quality + 1)}>
               Поднять качество до {c.quality + 1} за {rub(BRAND_QUALITY_COST)}
             </button>
           )}
@@ -647,6 +647,8 @@ export function RegionSection({ game }: { game: GameState }) {
         {CITY_ORDER.map((id) => {
           const def = CITIES[id]
           const city = c.cities.find((x) => x.id === id)
+          // уровень на момент отрисовки: второй клик по той же кнопке не купит следующий
+          const cityNext = (city?.level ?? 0) + 1
           return (
             <div key={id} className="path-store city-card">
               <b>{def.title}</b>
@@ -657,7 +659,7 @@ export function RegionSection({ game }: { game: GameState }) {
                     Уровень {city.level} · {MANAGERS[city.manager].title.toLowerCase()} · сегодня около {rub(cityIncome(game, id))}
                   </span>
                   {city.level < LEVEL_MULT.length - 1 && (
-                    <button className="gbtn" onClick={() => act((g) => upgradeCity(g, id, city.level + 1))}>
+                    <button className="gbtn" onClick={() => act((g) => upgradeCity(g, id, cityNext))}>
                       Расширить за {rub(upgradeCost(id))}
                     </button>
                   )}
