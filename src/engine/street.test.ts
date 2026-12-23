@@ -127,3 +127,20 @@ describe('застрял на доставке', () => {
     expect(a?.exits.map((e) => e.id)).toEqual(['robots', 'stock'])
   })
 })
+
+it('«Что выставить у входа?» не чаще раза в 4 дня (новичок жаловался на повторы)', async () => {
+  const { createGame, endDay } = await import('./engine')
+  const { resolveEvent } = await import('./campaign')
+  for (const seed of [1, 2, 3, 4, 5]) {
+    const g = createGame(seed)
+    const days: number[] = []
+    for (let i = 0; i < 20; i++) {
+      for (const ev of [...g.campaign.events]) {
+        if (ev.kind === 'feature') days.push(g.day)
+        resolveEvent(g, ev.uid, ev.fallback)
+      }
+      endDay(g, 'player')
+    }
+    for (let i = 1; i < days.length; i++) expect(days[i] - days[i - 1], `зерно ${seed}: ${days.join(',')}`).toBeGreaterThanOrEqual(4)
+  }
+})

@@ -3,7 +3,7 @@ import { MAX_SIM_DAYS, simulateDays } from '../engine/engine'
 import type { GameState } from '../engine/types'
 import { UiIcon } from '../game/icons'
 import { act } from '../store'
-import { rub } from './format'
+import { plural, rub } from './format'
 import { Advisor } from './kit'
 
 export function SimTab({ game, onDone }: { game: GameState; onDone: () => void }) {
@@ -38,7 +38,7 @@ export function SimTab({ game, onDone }: { game: GameState; onDone: () => void }
       {last && (
         <div className="card">
           <b>{last.message.includes('остановлена') ? 'Перемотка остановилась.' : `Прошло ${last.days} дн.`}</b>
-          {last.message.includes('остановлена') && <p className="sum-line">{last.message.replace(/^Прошло \d+ из \d+ дн\. — /, '')}</p>} Создано {last.ops.toLocaleString('ru-RU')} операций. Касса: {rub(last.cashBefore)} → {rub(last.cashAfter)}.
+          {last.message.includes('остановлена') && <p className="sum-line">{last.message.replace(/^Прошло \d+ из \d+ дн\. — /, '')}</p>} {plural(last.ops, 'Создана', 'Создано', 'Создано')} {last.ops.toLocaleString('ru-RU')} {plural(last.ops, 'операция', 'операции', 'операций')}. Касса: {rub(last.cashBefore)} → {rub(last.cashAfter)}.
           {last.warnings.map((w) => (
             <p key={w} className={`sum-line ${w.includes('минус') ? 'bad' : 'warn'}`}>
               {w}

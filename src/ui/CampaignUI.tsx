@@ -708,7 +708,7 @@ export function DecisionsList({ game }: { game: GameState }) {
   if (!d.length) return null
   return (
     <p className="small muted">
-      Решения: {d.map((x) => `день ${x.day} — ${x.title}: ${x.choice === 'skip' ? 'отказ' : x.label.toLowerCase()}`).join(' · ')}
+      Решения: {d.map((x) => `день ${x.day} — ${x.title.replace(/[?!.]$/, '')}: ${x.choice === 'skip' ? 'отказ' : x.label.toLowerCase()}`).join(' · ')}
     </p>
   )
 }

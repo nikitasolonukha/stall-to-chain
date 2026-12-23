@@ -4,7 +4,7 @@ import { addRule, availableProducts, deleteRule, updateRule } from '../engine/en
 import type { GameState, Rule, RuleAction, RuleTrigger } from '../engine/types'
 import { ProductIcon, UiIcon } from '../game/icons'
 import { act } from '../store'
-import { num, pname, rub } from './format'
+import { num, plural, pname, rub } from './format'
 import { Advisor, Chips, Stepper, ViewSwitch } from './kit'
 
 export function describeRule(r: Rule, game: GameState): string {
@@ -82,7 +82,7 @@ export function AutomationTab({ game, storeId }: { game: GameState; storeId: str
                 <p className="robot-rule">{describeRule(rule, game)}</p>
                 <div className="robot-stats">
                   <span className="pill">
-                    <UiIcon name="truck" size={18} /> {fired.length} заказов
+                    <UiIcon name="truck" size={18} /> {fired.length} {plural(fired.length, 'заказ', 'заказа', 'заказов')}
                   </span>
                   <span className="pill">{fired.reduce((s, e) => s + e.qty, 0)} шт.</span>
                   <span className="pill">{rub(fired.reduce((s, e) => s + e.cost, 0))}</span>

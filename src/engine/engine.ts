@@ -919,7 +919,8 @@ export function runAutomation(state: GameState): void {
 
 function describeTrigger(rule: Rule, have: number, f: number): string {
   if (rule.trigger.kind === 'stock_below') return `остаток с учётом пути ${have} < ${rule.trigger.units}`
-  return `запаса на ${round2(have / Math.max(f, 0.1))} дн. < ${rule.trigger.days} (прогноз ${round2(f)} шт./день)`
+  const ru = (n: number) => String(round2(n)).replace('.', ',')
+  return `запаса на ${ru(have / Math.max(f, 0.1))} дн. — меньше ${ru(rule.trigger.days)} (прогноз ${ru(f)} шт. в день)`
 }
 
 // ───────────────────────── адаптация ─────────────────────────
@@ -976,5 +977,6 @@ export function resetAdaptation(state: GameState): ActionResult {
 // ───────────────────────── формат ─────────────────────────
 
 export function fmt(n: number): string {
-  return Math.round(n).toLocaleString('ru-RU').replace(/[  ]/g, ' ')
+  // неразрывный пробел: «1 000 ₽» не переносится посередине на узком экране
+  return Math.round(n).toLocaleString('ru-RU').replace(/[\s\u202f]/g, '\u00a0')
 }

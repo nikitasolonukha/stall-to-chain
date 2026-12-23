@@ -2966,9 +2966,10 @@ button.hud-card:active {
     border-radius: 14px;
     padding: 8px;
   }
+  /* на телефоне сообщения над нижним меню, а не поверх кассы и кармана в шапке */
   .toasts {
-    top: 8px;
-    bottom: auto;
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 168px);
     right: 8px;
     left: 8px;
     max-width: none;
@@ -4406,4 +4407,13 @@ button.hud-card:active {
 .crash small {
   color: var(--ink-soft);
   word-break: break-word;
+}
+
+/* крестик окна всегда у правого края шапки: заголовок занимает свободное место */
+.gwin-head h2 {
+  flex: 1;
+  min-width: 0;
+}
+.gwin-head .gwin-close {
+  flex: none;
 }

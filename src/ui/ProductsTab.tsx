@@ -100,7 +100,7 @@ export function ProductsTab({ game, store }: { game: GameState; store: StoreStat
             <div key={d.id} className={`delivery ${d.status}`}>
               <UiIcon name="truck" size={36} />
               <div className="delivery-text">
-                <strong>Поставка №{d.id}</strong> · {d.status === 'arrived' ? 'приехала, ждёт приёмки' : `в пути, прибудет в день ${d.arriveDay}`}
+                <strong>Поставка №{d.id}</strong> · {d.status === 'arrived' ? 'приехала, ждёт приёмки' : `в пути, прибудет в день ${d.arriveDay}`}{' '}
                 {d.source === 'auto' && <span className="tag">автозаказ</span>}
                 <div className="delivery-lines">
                   {d.lines.map((l) => (

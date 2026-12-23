@@ -98,7 +98,9 @@ const ASKS: Record<string, Ask> = {
 /** Какие решения улицы могут выпасть сегодня */
 export function streetKinds(state: GameState): GameEvent['kind'][] {
   if (state.campaign.chapter > 3 || state.stage === 'chain') return []
-  const kinds: GameEvent['kind'][] = ['feature']
+  // «Что выставить у входа?» — не чаще раза в 4 дня: иначе перемотка встаёт на одном и том же
+  const recent = state.campaign.decisions.some((x) => x.kind === 'feature' && state.day - x.day < 4)
+  const kinds: GameEvent['kind'][] = recent ? [] : ['feature']
   if (state.day >= 2) kinds.push('rush')
   if (state.day >= 2 && nextRegular(state)) kinds.push('regular', 'regular')
   return kinds

@@ -45,7 +45,7 @@ export function dayVerdict(state: GameState, day: number): DayVerdict | null {
     hurt = `Помешали расходы: ${fmt(Math.round(costs))} ₽ — это больше половины выручки.`
     tomorrow = 'Завтра: проверьте, какие точки или услуги не окупаются, в «Отчёте».'
   } else {
-    hurt = 'Ничего серьёзно не помешало.'
+    hurt = lost && lost[1] > 0 ? `Почти ничего не помешало: «${name(lost[0])}» не хватило совсем немного.` : 'Ничего серьёзно не помешало.'
     tomorrow = top ? `Завтра: держите «${name(top[0])}» на полке — на нём держится день.` : 'Завтра: закажите товар и откройтесь пораньше.'
   }
   return { helped, hurt, tomorrow }

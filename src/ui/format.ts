@@ -2,7 +2,7 @@ import { PRODUCT_BY_ID } from '../engine/catalog'
 import { fmt } from '../engine/engine'
 import type { ExpenseCategory, Operation, OpSource, OpType } from '../engine/types'
 
-export const rub = (n: number) => `${fmt(n)} ₽`
+export const rub = (n: number) => `${fmt(n)}\u00a0₽`
 export const signed = (n: number) => (n > 0 ? `+${fmt(n)} ₽` : n < 0 ? `−${fmt(-n)} ₽` : '0 ₽')
 export const num = (n: number, digits = 1) => n.toLocaleString('ru-RU', { maximumFractionDigits: digits }).replace(/[  ]/g, ' ')
 
@@ -92,4 +92,14 @@ export function describeOp(op: Operation, storeName: (id: string | null) => stri
     case 'loan':
       return op.amount > 0 ? `Кредит банка ${rub(op.amount)}: касса → ${rub(op.cashAfter)}` : `Погашение кредита ${rub(-op.amount)}: касса → ${rub(op.cashAfter)}`
   }
+}
+
+/** 1 операция, 2 операции, 5 операций */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const a = Math.abs(n) % 100
+  const b = a % 10
+  if (a > 10 && a < 20) return many
+  if (b === 1) return one
+  if (b >= 2 && b <= 4) return few
+  return many
 }
