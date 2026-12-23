@@ -67,6 +67,9 @@ describe('уровень владельца', () => {
   it('старое сохранение получает честный уровень и достижения сразу', () => {
     const v1 = load('save-v1-day45.json.gz')
     expect(levelInfo(v1).level).toBeGreaterThan(1)
+    // ошибка: у версии 1 кампания создаётся при миграции вместе с внешним видом, и выполненное не засчитывалось
+    expect(v1.campaign.achievements.first_store ?? v1.campaign.achievements.chain).toBeDefined()
+    expect(Object.keys(v1.campaign.achievements).length).toBeGreaterThan(3)
     const v2 = load('save-v2-final.json.gz')
     expect(levelInfo(v2).level).toBeGreaterThanOrEqual(10)
     expect(v2.campaign.achievements.level10).toBeDefined()

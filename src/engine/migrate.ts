@@ -32,6 +32,8 @@ export function migrateSave(saved: GameState, archiveId: string): number {
   // архива чеков ещё не было: уже свёрнутые дни остаются только итогами (detail не стоит), их чеки не выдумываем
   s.archiveId ??= archiveId
   s.pendingArchive ??= []
+  // сохранение до уровней (версия 1 или ранняя версия 2): выполненное засчитаем ниже
+  const beforeLevels = !s.campaign || !s.campaign.looks
   if (!s.campaign) {
     const c = newCampaign()
     const stores = s.stores.length
@@ -57,8 +59,8 @@ export function migrateSave(saved: GameState, archiveId: string): number {
   s.campaign.story ??= newStory()
   // уровень владельца (часть 2): решения, принятые до счётчика, засчитываем честно — все, кроме отказа
   s.campaign.deeds ??= { decisions: s.campaign.decisions.filter((d) => d.choice !== 'skip' && d.active !== false).length, scenes: 0 }
-  if (!s.campaign.looks) {
-    s.campaign.looks = { colors: {}, outfit: 'base', nick: null }
+  s.campaign.looks ??= { colors: {}, outfit: 'base', nick: null }
+  if (beforeLevels) {
     // сохранение до уровней и новых достижений: всё, что уже выполнено, засчитываем тихо, днём загрузки
     for (const id of earnedNow(s)) s.campaign.achievements[id] ??= s.day
   }
