@@ -57,6 +57,7 @@ export function newCampaign(): Campaign {
     // первое решение — в первый же день: что выставить у входа
     nextEventDay: 1,
     deeds: { decisions: 0, scenes: 0 },
+    story: newStory(),
     looks: { colors: {}, outfit: 'base', nick: null },
     regulars: {},
     feature: null,
@@ -329,6 +330,7 @@ function finishGoal(state: GameState, g: Goal, ok: boolean): void {
 import { ACHIEVEMENTS, earnedNow } from './achievements'
 import { growthMult } from './growth'
 import { has, treeMult } from './tree'
+import { newStory } from './story'
 export { ACHIEVEMENTS, type AchievementDef } from './achievements'
 
 export function grant(state: GameState, id: string): void {

@@ -9,6 +9,9 @@ const game = (page: Page) => page.evaluate(() => window.__game!())
 
 /** Положить сохранение в IndexedDB так же, как его кладёт игра, и перезагрузить страницу */
 async function loadSave(page: Page, json: string) {
+  await page.addLocatorHandler(page.locator('.story-win'), async () => {
+    await page.locator('.story-win').getByRole('button', { name: /Пропустить|Дальше/ }).first().click()
+  })
   await page.addInitScript(() => {
     localStorage.setItem('stall-to-chain:tutorial', 'done')
     localStorage.setItem('stall-to-chain:music', 'off')

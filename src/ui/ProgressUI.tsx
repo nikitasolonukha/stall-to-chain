@@ -7,6 +7,7 @@ import { COLORS, levelInfo, MAX_LEVEL, NICKS, OUTFITS, ownedLooks, ownerNick, RE
 import type { GameState, ProductId } from '../engine/types'
 import { ProductIcon, UiIcon, type UiIconName } from '../game/icons'
 import { act } from '../store'
+import { StoryPanel } from './StoryUI'
 import { num } from './format'
 
 /** Полоса уровня на главном экране: уровень, прогресс и следующая награда — всегда видны */
@@ -42,7 +43,7 @@ export function AchBadge({ a, got, size = 40 }: { a: AchievementDef; got: boolea
   )
 }
 
-type Tab = 'level' | 'ach' | 'look'
+type Tab = 'level' | 'ach' | 'story' | 'look'
 
 /** Окно «Прогресс»: уровень и награды, достижения, внешний вид */
 export function ProgressTab({ game }: { game: GameState }) {
@@ -54,6 +55,7 @@ export function ProgressTab({ game }: { game: GameState }) {
           [
             ['level', 'Уровень'],
             ['ach', 'Достижения'],
+            ['story', 'История'],
             ['look', 'Свой стиль'],
           ] as [Tab, string][]
         ).map(([id, label]) => (
@@ -64,6 +66,7 @@ export function ProgressTab({ game }: { game: GameState }) {
       </div>
       {tab === 'level' && <LevelPanel game={game} />}
       {tab === 'ach' && <AchPanel game={game} />}
+      {tab === 'story' && <StoryPanel game={game} />}
       {tab === 'look' && <LookPanel game={game} />}
     </div>
   )

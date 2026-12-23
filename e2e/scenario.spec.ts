@@ -4,6 +4,9 @@ import { expect, test, type Page } from '@playwright/test'
 // Решение дня, которое игра показывает сама, закрываются по ходу сценария вариантом
 // по умолчанию — «отказаться»: экономика сценария от них не меняется
 const autoDismiss = async (page: Page) => {
+  await page.addLocatorHandler(page.locator('.story-win'), async () => {
+    await page.locator('.story-win').getByRole('button', { name: /Пропустить|Дальше/ }).first().click()
+  })
   await page.addLocatorHandler(page.locator('.event-win'), async () => {
     await page.waitForTimeout(450)
     await page.locator('.event-win .event-choice').last().click()

@@ -4241,3 +4241,104 @@ button.hud-card:active {
   gap: 6px;
   align-self: stretch;
 }
+
+/* сцены сюжета */
+.story-win {
+  max-width: 560px;
+  width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+.story-win h2 {
+  margin: 0;
+}
+.say {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.say > div {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  background: #fffaf0;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+}
+.say.me > div {
+  background: #fff1c2;
+}
+.say b {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.say p {
+  margin: 2px 0 0;
+  font-size: 15.5px;
+  line-height: 1.35;
+}
+.story-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+.story-actions .linkish {
+  align-self: center;
+}
+.story-why {
+  padding: 8px 12px;
+  border: 2px dashed rgba(59, 42, 26, 0.4);
+  border-radius: 12px;
+  font-size: 14px;
+}
+.story-why ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.cast {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  align-self: stretch;
+}
+.cast li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.cast li span:last-child {
+  display: flex;
+  flex-direction: column;
+}
+.cast small {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.face-lock {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px dashed var(--ink-soft);
+  font-weight: 800;
+}
+.story-past {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 2px solid rgba(59, 42, 26, 0.3);
+  border-radius: 12px;
+  display: block;
+}
+.story-past summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.story-past .say {
+  margin-top: 6px;
+}

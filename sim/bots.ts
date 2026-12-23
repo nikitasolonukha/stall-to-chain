@@ -7,6 +7,8 @@
 //   рутина (ручной заказ, приёмка, «Закрыть день»): 6 с.
 
 import { PRODUCTS } from '../src/engine/catalog'
+import { playScene, storyDue } from '../src/engine/story'
+import { hrand } from '../src/engine/campaign'
 import {
   acceptDelivery,
   addRule,
@@ -116,6 +118,18 @@ export class Run {
     if (this.g.campaign.chapter > 5) this.mark('глава 5')
     if (this.g.campaign.chapter > 6) this.mark('глава 6')
     if (this.g.campaign.chapter > 7) this.mark('финал')
+    this.story()
+  }
+  /** Сцены сюжета, как у игрока: одна в игровой день, выбор — по зерну; каждая сцена — одно решение */
+  scenes: string[] = []
+  story() {
+    const due = storyDue(this.g)
+    if (!due) return
+    const id = due === 'ending' ? 'ending' : due.id
+    const pick = due === 'ending' || !due.options ? 'read' : hrand(this.g.seed, this.scenes.length, 77) < 0.5 ? 'a' : 'b'
+    playScene(this.g, id, pick)
+    this.scenes.push(id)
+    this.decide()
   }
 }
 

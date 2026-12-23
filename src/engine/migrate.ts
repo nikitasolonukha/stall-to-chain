@@ -2,6 +2,7 @@
 // метку архива для сохранений без неё передаёт вызывающий (store.ts), тесты передают свою.
 
 import { earnedNow } from './achievements'
+import { newStory } from './story'
 import { ACHIEVEMENTS, newCampaign } from './campaign'
 import { startRival } from './rival'
 import { compactOps } from './reports'
@@ -52,6 +53,8 @@ export function migrateSave(saved: GameState, archiveId: string): number {
   s.campaign.days ??= []
   s.campaign.rival ??= null
   s.campaign.regulars ??= {}
+  // сюжет (часть 2): старое сохранение видит сцены с текущей главы
+  s.campaign.story ??= newStory()
   // уровень владельца (часть 2): решения, принятые до счётчика, засчитываем честно — все, кроме отказа
   s.campaign.deeds ??= { decisions: s.campaign.decisions.filter((d) => d.choice !== 'skip' && d.active !== false).length, scenes: 0 }
   if (!s.campaign.looks) {

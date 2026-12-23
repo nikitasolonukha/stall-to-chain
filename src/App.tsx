@@ -16,6 +16,8 @@ import { ChallengeBar, DailyBar, ModeResult, ShareModal } from './ui/ShareUI'
 import { OwnerStrip, ProgressTab } from './ui/ProgressUI'
 import { levelInfo, REWARDS } from './engine/progress'
 import { hintTomorrow } from './engine/tree'
+import { storyDue } from './engine/story'
+import { StoryModal } from './ui/StoryUI'
 import { PRODUCT_BY_ID } from './engine/catalog'
 import { MODS } from './ui/CampaignUI'
 import { DAILY_DAYS, dailySeed, decodeChallenge, saveDailyBest, todayKey } from './ui/share'
@@ -321,8 +323,11 @@ export default function App() {
   const showEvent = calm && !!pendingEv
   const chapterDone = game.campaign.justFinished[0] ?? null
   const showChapter = calm && !showEvent && chapterDone !== null
+  // сцена сюжета — когда нет события и окна главы; в испытании дня сюжета нет
+  const scene = loaded && !DAILY ? storyDue(game) : null
+  const showStory = calm && !showEvent && !showChapter && !!scene
   // любое окно, включая копилку, ставит день на паузу: деньги считают спокойно, касса не меняется под руками
-  const paused = !running || win !== null || wallet !== null || summary !== null || levelUp !== null || !!tutStep?.pause || tutFreeze || welcome || showEvent || showChapter || !!modeDone || share || !!(DAILY && game.day > DAILY_DAYS)
+  const paused = !running || win !== null || wallet !== null || summary !== null || levelUp !== null || !!tutStep?.pause || tutFreeze || welcome || showEvent || showChapter || showStory || !!modeDone || share || !!(DAILY && game.day > DAILY_DAYS)
   useEffect(() => {
     if (paused || !loaded) return
     const id = setInterval(() => {
@@ -683,6 +688,7 @@ export default function App() {
       {levelUp && <LevelUpModal stage={levelUp} onClose={() => setLevelUp(null)} />}
       {welcome && !tutStep && <WelcomeModal game={game} onClose={() => setWelcome(false)} onGoals={() => { setWelcome(false); setWin('growth') }} />}
       {showEvent && pendingEv && <EventModal key={pendingEv.uid} game={game} ev={pendingEv} onLater={() => setLaterUid(pendingEv.uid)} />}
+      {showStory && scene && <StoryModal key={scene === 'ending' ? 'ending' : scene.id} game={game} scene={scene} />}
       {showChapter && chapterDone !== null && <ChapterModal game={game} n={chapterDone} onClose={() => act((g) => ackChapters(g), { quiet: true })} />}
 
       {tutStep && !summary && !levelUp && (win === null || tutStep.inWin) && <Tutorial step={tutStep} index={tut!} total={TUTORIAL.length} onNext={nextTut} onSkip={endTutorial} musicOn={musicOn} onMusic={() => setMusicOn(!musicOn)} stage={game.stage} storeId={store.id} />}

@@ -336,6 +336,8 @@ export interface Effect {
 export interface Campaign {
   /** Счётчики дел для опыта: список решений обрезается, а опыт не должен уменьшаться */
   deeds: { decisions: number; scenes: number }
+  /** Сюжет: что показано и что выбрано, отношения с героями, концовка */
+  story?: { seen: Record<string, string>; rel: Record<string, number>; order: string[]; lastDay: number; ending: string | null }
   /** Дерево улучшений: купленные; ночная смена в точках; день торга; акции дня */
   tree?: string[]
   night?: string[]
